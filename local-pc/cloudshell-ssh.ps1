@@ -9,6 +9,8 @@ param(
     [switch]$Install,
     [switch]$List,
     [switch]$Interactive,
+    [switch]$SetupGitHub,
+    [switch]$SyncGitHub,
     [string]$Connect
 )
 
@@ -21,6 +23,7 @@ if ((Test-Path $gcloudBin) -and ($env:Path -notlike "*$gcloudBin*")) {
 }
 
 $aliasesFile = Join-Path $HOME ".cloudshell-aliases.json"
+$ghTokenFile = Join-Path (Join-Path $HOME ".cloudshell") "gh-token.dpapi"
 $script:LastVaultProvisionOk = $true
 
 # ------------------------------------------------------------------------------
@@ -51,10 +54,12 @@ function Get-CloudShellStorage {
                 } else {
                     $valObj = $prop.Value
                     $result[$prop.Name] = @{
-                        email     = if ($valObj.email) { [string]$valObj.email } else { "" }
-                        projectId = if ($valObj.projectId) { [string]$valObj.projectId } else { "" }
-                        linuxUser = if ($valObj.linuxUser) { [string]$valObj.linuxUser } else { "" }
-                        hostname  = if ($valObj.hostname) { [string]$valObj.hostname } else { "" }
+                        email            = if ($valObj.email) { [string]$valObj.email } else { "" }
+                        projectId        = if ($valObj.projectId) { [string]$valObj.projectId } else { "" }
+                        linuxUser        = if ($valObj.linuxUser) { [string]$valObj.linuxUser } else { "" }
+                        hostname         = if ($valObj.hostname) { [string]$valObj.hostname } else { "" }
+                        addedAt          = if ($valObj.addedAt) { [string]$valObj.addedAt } else { "" }
+                        githubSyncedHash = if ($valObj.githubSyncedHash) { [string]$valObj.githubSyncedHash } else { "" }
                     }
                 }
             }
@@ -71,6 +76,257 @@ function Save-CloudShellStorage {
     $configObj = @{ aliases = $AliasesMap }
     $json = $configObj | ConvertTo-Json -Depth 4
     Set-Content -Path $aliasesFile -Value $json -Encoding UTF8
+}
+
+# ------------------------------------------------------------------------------
+# 2b. 1-Time DPAPI GitHub Token Vault & Headless Multi-Cloud-Shell Auto-Sync
+#     (Token NEVER enters git; encrypted on local PC and synced to ~/.config/gh)
+# ------------------------------------------------------------------------------
+function Get-GitHubTokenFingerprint {
+    param([Parameter(Mandatory = $true)][string]$Token)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $bytes = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($Token.Trim()))
+        return (-join ($bytes | ForEach-Object { $_.ToString("x2") })).Substring(0, 12)
+    } finally {
+        $sha.Dispose()
+    }
+}
+
+function ConvertFrom-SecureStringPlain {
+    param([Parameter(Mandatory = $true)][Security.SecureString]$SecureValue)
+    $bstr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($SecureValue)
+    try {
+        return [System.Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr)
+    } finally {
+        [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+    }
+}
+
+function Get-SavedGitHubToken {
+    if (-not (Test-Path $ghTokenFile)) { return $null }
+    try {
+        $enc = (Get-Content -Path $ghTokenFile -Raw -Encoding UTF8).Trim()
+        if (-not $enc) { return $null }
+        $sec = ConvertTo-SecureString -String $enc
+        $plain = ConvertFrom-SecureStringPlain -SecureValue $sec
+        if ($plain) { return $plain.Trim() }
+        return $null
+    } catch {
+        return $null
+    }
+}
+
+function Save-SavedGitHubToken {
+    param([Parameter(Mandatory = $true)][string]$Token)
+    $dir = Split-Path -Parent $ghTokenFile
+    if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    $sec = ConvertTo-SecureString -String $Token.Trim() -AsPlainText -Force
+    $enc = ConvertFrom-SecureString -SecureString $sec
+    Set-Content -Path $ghTokenFile -Value $enc -Encoding UTF8
+}
+
+function Test-GitHubToken {
+    param([Parameter(Mandatory = $true)][string]$Token)
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $headers = @{
+            Authorization = "Bearer $($Token.Trim())"
+            "User-Agent"  = "cloud-shell-vault"
+            Accept        = "application/vnd.github+json"
+        }
+        $user = Invoke-RestMethod -Uri "https://api.github.com/user" -Headers $headers -TimeoutSec 10
+        return @{ ok = $true; login = [string]$user.login; offline = $false }
+    } catch {
+        $statusCode = $null
+        if ($_.Exception.Response) {
+            try { $statusCode = [int]$_.Exception.Response.StatusCode } catch {}
+        }
+        if ($statusCode -in @(401, 403)) {
+            return @{ ok = $false; status = $statusCode; offline = $false }
+        }
+        return @{ ok = $false; status = "offline"; offline = $true }
+    }
+}
+
+function Sync-CloudShellGitHubAuth {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$Account,
+        [string]$AliasKey = ""
+    )
+
+    $token = Get-SavedGitHubToken
+    if (-not $token) {
+        Write-Warning "No 1-time GitHub token saved yet on this PC. Run Set-CloudShellGitHubAuth or Link-CloudShell.bat first."
+        return $false
+    }
+
+    $tokenHash = Get-GitHubTokenFingerprint -Token $token
+    $tokenB64 = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($token))
+    $syncTemplate = @'
+set -euo pipefail
+GH_TOK="$(printf '%s' '__TOKEN_B64__' | base64 -d)"
+GH_ENV_DIR="$HOME/.config/cloudshell-vault"
+GH_ENV_FILE="$GH_ENV_DIR/gh.env"
+mkdir -p "$GH_ENV_DIR"
+chmod 700 "$GH_ENV_DIR"
+if [[ "$GH_TOK" == github_pat_* ]]; then
+  umask 077
+  printf "export GH_TOKEN='%s'\n" "$GH_TOK" > "$GH_ENV_FILE"
+  chmod 600 "$GH_ENV_FILE"
+  export GH_TOKEN="$GH_TOK"
+  printf '%s\n' "$GH_TOK" | gh auth login --hostname github.com --git-protocol https --with-token >/dev/null 2>&1 || true
+else
+  rm -f "$GH_ENV_FILE"
+  unset GH_TOKEN GITHUB_TOKEN || true
+  printf '%s\n' "$GH_TOK" | gh auth login --hostname github.com --git-protocol https --with-token
+fi
+unset GH_TOK
+gh auth setup-git >/dev/null 2>&1 || true
+if [ -z "$(git config --global user.name 2>/dev/null || true)" ] || [ -z "$(git config --global user.email 2>/dev/null || true)" ]; then
+  GH_ID_JSON="$(gh api user --jq '{login:.login,id:.id}' 2>/dev/null || true)"
+  if [ -n "$GH_ID_JSON" ]; then
+    GH_LOGIN="$(printf '%s' "$GH_ID_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("login",""))' 2>/dev/null || true)"
+    GH_UID="$(printf '%s' "$GH_ID_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("id",""))' 2>/dev/null || true)"
+    [ -n "$GH_LOGIN" ] && [ -z "$(git config --global user.name 2>/dev/null || true)" ] && git config --global user.name "$GH_LOGIN"
+    [ -n "$GH_LOGIN" ] && [ -n "$GH_UID" ] && [ -z "$(git config --global user.email 2>/dev/null || true)" ] && git config --global user.email "${GH_UID}+${GH_LOGIN}@users.noreply.github.com"
+  fi
+fi
+for rc in "$HOME/.bashrc" "$HOME/.profile"; do
+  if [ -f "$rc" ] && ! grep -q "CLOUD-SHELL-VAULT-AUTH" "$rc" 2>/dev/null; then
+    printf '\n# >>> CLOUD-SHELL-VAULT-AUTH >>>\n[ -f "$HOME/.config/cloudshell-vault/gh.env" ] && . "$HOME/.config/cloudshell-vault/gh.env"\n# <<< CLOUD-SHELL-VAULT-AUTH <<<\n' >> "$rc"
+  fi
+done
+gh auth status
+'@
+    $syncScript = ($syncTemplate -replace '__TOKEN_B64__', $tokenB64) -replace "`r", ""
+    $syncB64 = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($syncScript))
+    & gcloud cloud-shell ssh --authorize-session --account="$Account" --command="echo $syncB64 | base64 -d | bash"
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning "GitHub auth sync exited with code $LASTEXITCODE for [$Account]."
+        return $false
+    }
+
+    if ($AliasKey) {
+        $map = Get-CloudShellStorage
+        if ($map.ContainsKey($AliasKey)) {
+            $map[$AliasKey].githubSyncedHash = $tokenHash
+            Save-CloudShellStorage -AliasesMap $map
+        }
+    }
+    Write-Host "[OK] GitHub CLI, Git HTTPS & Actions synced silently to [$Account]." -ForegroundColor Green
+    return $true
+}
+
+function Set-CloudShellGitHubAuth {
+    [CmdletBinding()]
+    param(
+        [switch]$Force,
+        [switch]$SyncAll
+    )
+
+    $existing = Get-SavedGitHubToken
+    if ($existing -and (-not $Force)) {
+        $check = Test-GitHubToken -Token $existing
+        if ($check.ok -or $check.offline) {
+            $who = if ($check.login) { "@$($check.login)" } else { "offline-cached" }
+            Write-Host "[OK] 1-Time GitHub Build Token already active on this PC ($who)." -ForegroundColor Green
+            return $true
+        }
+        Write-Warning "Saved GitHub token is invalid or revoked (HTTP $($check.status)). Refreshing..."
+    }
+
+    $chosenToken = $null
+
+    # Try reusing valid local Windows gh CLI login first if available
+    $ghCmd = Get-Command gh -ErrorAction SilentlyContinue
+    if ($ghCmd) {
+        $localTok = (& $ghCmd.Source auth token 2>$null)
+        if ($LASTEXITCODE -eq 0 -and $localTok) {
+            $localCheck = Test-GitHubToken -Token ([string]$localTok)
+            if ($localCheck.ok) {
+                $reuse = Read-Host "Detected active Windows GitHub login (@$($localCheck.login)). Reuse across all Cloud Shells? [Y/n]"
+                if (-not $reuse -or $reuse.Trim().ToLower() -eq 'y') {
+                    $chosenToken = ([string]$localTok).Trim()
+                }
+            }
+        }
+    }
+
+    if (-not $chosenToken) {
+        Write-Host ""
+        Write-Host "==================================================================" -ForegroundColor Cyan
+        Write-Host "  1-Time GitHub Build Auto-Auth (Zero Repeated Cloud Shell Login)" -ForegroundColor Green
+        Write-Host "==================================================================" -ForegroundColor Cyan
+        Write-Host "Why: Cloud Shell has 2 vCPU / 0 Swap (crashes if compiling APKs locally)." -ForegroundColor Gray
+        Write-Host "GitHub Actions gives 4 vCPU / 16 GB RAM (no credit card, unlimited public)." -ForegroundColor Gray
+        Write-Host "Save 1 token ONCE on this PC (DPAPI-encrypted) -> auto-syncs to ALL Cloud Shells." -ForegroundColor White
+        Write-Host ""
+        Write-Host "  [1] Open GitHub Classic PAT page (recommended: tick repo, workflow, codespace)" -ForegroundColor Yellow
+        if ($ghCmd) {
+            Write-Host "  [2] Run 'gh auth login' in browser now and capture token" -ForegroundColor Yellow
+        }
+        Write-Host "  [S] Skip for now" -ForegroundColor DarkGray
+        $mode = (Read-Host "Choose [1/2/S]").Trim().ToUpper()
+
+        if ($mode -eq '2' -and $ghCmd) {
+            & $ghCmd.Source auth login -h github.com -p https -w -s repo,workflow,codespace
+            $captured = (& $ghCmd.Source auth token 2>$null)
+            if ($LASTEXITCODE -eq 0 -and $captured) {
+                $chosenToken = ([string]$captured).Trim()
+            }
+        } elseif ($mode -ne 'S' -and $mode -ne '') {
+            $patUrl = "https://github.com/settings/tokens/new?description=CloudShell-Builder&scopes=repo,workflow,codespace"
+            Write-Host "==> Opening GitHub token generator in your browser..." -ForegroundColor Cyan
+            Write-Host "    URL: $patUrl" -ForegroundColor DarkGray
+            try { Start-Process $patUrl } catch {}
+            Write-Host "    Click 'Generate token', copy the token, and paste below." -ForegroundColor Gray
+            $secIn = Read-Host "Paste GitHub Token (hidden input)" -AsSecureString
+            $chosenToken = (ConvertFrom-SecureStringPlain -SecureValue $secIn).Trim()
+        } elseif ($mode -eq '') {
+            $patUrl = "https://github.com/settings/tokens/new?description=CloudShell-Builder&scopes=repo,workflow,codespace"
+            Write-Host "==> Opening GitHub token generator in your browser..." -ForegroundColor Cyan
+            try { Start-Process $patUrl } catch {}
+            $secIn = Read-Host "Paste GitHub Token (hidden input, or press Enter to skip)" -AsSecureString
+            $chosenToken = (ConvertFrom-SecureStringPlain -SecureValue $secIn).Trim()
+        }
+    }
+
+    if (-not $chosenToken) {
+        Write-Host "[!] Skipped GitHub token setup. Run 'Set-CloudShellGitHubAuth' anytime later." -ForegroundColor Yellow
+        return $false
+    }
+
+    $verify = Test-GitHubToken -Token $chosenToken
+    if (-not $verify.ok) {
+        if ($verify.offline) {
+            $saveOffline = Read-Host "Could not reach api.github.com to verify token online. Save anyway? [y/N]"
+            if ($saveOffline.Trim().ToLower() -ne 'y') { return $false }
+        } else {
+            Write-Warning "GitHub rejected that token (HTTP $($verify.status)). Check scopes/expiry and retry."
+            return $false
+        }
+    }
+
+    Save-SavedGitHubToken -Token $chosenToken
+    $whoText = if ($verify.login) { "@$($verify.login)" } else { "saved" }
+    Write-Host "[OK] Encrypted GitHub token saved locally at $ghTokenFile ($whoText)." -ForegroundColor Green
+
+    $map = Get-CloudShellStorage
+    if ($map.Count -gt 0) {
+        $doSync = if ($SyncAll) { 'y' } else { Read-Host "Sync this GitHub auth automatically to your saved Cloud Shell accounts ($($map.Keys -join ', '))? [Y/n]" }
+        if (-not $doSync -or $doSync.Trim().ToLower() -eq 'y') {
+            foreach ($k in @($map.Keys | Sort-Object)) {
+                $em = if ($map[$k].email) { $map[$k].email } else { [string]$map[$k] }
+                if ($em) {
+                    Write-Host "==> Syncing GitHub auth to [$k] ($em)..." -ForegroundColor Cyan
+                    Sync-CloudShellGitHubAuth -Account $em -AliasKey $k | Out-Null
+                }
+            }
+        }
+    }
+    return $true
 }
 
 # ------------------------------------------------------------------------------
@@ -146,12 +402,21 @@ function Start-CloudShellInteractiveLinker {
     Write-Host "  $probeOneLiner" -ForegroundColor Gray
     Write-Host ""
 
-    # Ensure profile installer has run at least once
+    # Ensure profile installer has run and keep ~/.cloudshell/cloudshell-ssh.ps1 synced with updates
     $permanentScript = Join-Path (Join-Path $HOME ".cloudshell") "cloudshell-ssh.ps1"
     if (-not (Test-Path $permanentScript)) {
         Write-Host "==> Initializing profile environment on this PC..." -ForegroundColor Yellow
         Install-CloudShellProfile
         Write-Host ""
+    } elseif ($PSCommandPath -and ($PSCommandPath -ne $permanentScript)) {
+        try {
+            $srcHash = (Get-FileHash -Path $PSCommandPath -Algorithm SHA256).Hash
+            $dstHash = (Get-FileHash -Path $permanentScript -Algorithm SHA256).Hash
+            if ($srcHash -ne $dstHash) {
+                Copy-Item -Path $PSCommandPath -Destination $permanentScript -Force
+                Write-Host "==> Upgraded installed SSH engine at $permanentScript" -ForegroundColor Green
+            }
+        } catch {}
     }
 
     $rawText = ""
@@ -160,6 +425,24 @@ function Start-CloudShellInteractiveLinker {
         $clipboardContent = Get-Clipboard -Raw -ErrorAction SilentlyContinue
     } catch {
         $clipboardContent = ""
+    }
+
+    $hasClipboardProbe = ($clipboardContent -match '(?m)^[ \t]*Email Account:[ \t]*([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})')
+    $savedAliases = Get-CloudShellStorage
+    if ((-not $hasClipboardProbe) -and ($savedAliases.Count -gt 0)) {
+        $hasToken = [bool](Get-SavedGitHubToken)
+        $defAction = if (-not $hasToken) { "2" } else { "1" }
+        Write-Host "What would you like to do?" -ForegroundColor Yellow
+        Write-Host "  [1] Link a new Cloud Shell shortcut (paste probe text)" -ForegroundColor White
+        Write-Host "  [2] Setup / Sync 1-Time GitHub Build Auto-Auth (for Actions + Codespaces across all Cloud Shells)" -ForegroundColor Cyan
+        $actionChoice = (Read-Host "Select [1/2] (Enter=$defAction)").Trim()
+        if (-not $actionChoice) { $actionChoice = $defAction }
+        if ($actionChoice -eq '2') {
+            Set-CloudShellGitHubAuth -Force:$hasToken -SyncAll | Out-Null
+            Write-Host ""
+            Read-Host "Press Enter to exit..."
+            return
+        }
     }
 
     if ($clipboardContent -match '(?m)^[ \t]*Email Account:[ \t]*([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})') {
@@ -271,11 +554,24 @@ function Start-CloudShellInteractiveLinker {
     }
 
     Write-Host ""
+    if (-not (Get-SavedGitHubToken)) {
+        $ghChoice = Read-Host "Configure 1-Time GitHub Auto-Auth now (prevents Cloud Shell APK crashes & repeated gh logins)? [Y/n]"
+        if (-not $ghChoice -or ($ghChoice.Trim().ToLower() -eq 'y')) {
+            Set-CloudShellGitHubAuth | Out-Null
+        }
+    } else {
+        Write-Host "[OK] 1-Time GitHub Build Token ready on this PC (will auto-sync to [$funcName])." -ForegroundColor Green
+    }
+
+    Write-Host ""
     $script:LastVaultProvisionOk = $true
     $vaultChoice = Read-Host "Bootstrap cloud-shell-vault (Herdr + CBM + skills) inside [$funcName] now? [Y/n]"
     if (-not $vaultChoice -or ($vaultChoice.Trim().ToLower() -eq 'y')) {
         cssh -Target $shortcut -SetupVault
     } else {
+        if (Get-SavedGitHubToken) {
+            Sync-CloudShellGitHubAuth -Account $email -AliasKey $shortcut | Out-Null
+        }
         Write-Host "  (Optional later: $funcName -SetupVault)" -ForegroundColor DarkGray
     }
 
@@ -454,6 +750,8 @@ function csshphone {
 
         [switch]$SetupVault,
 
+        [switch]$SyncGitHub,
+
         [switch]$Phone,
 
         [switch]$NoMetro,
@@ -469,7 +767,7 @@ function csshphone {
         cssh -List
         return
     }
-    cssh -Target $Target -ForcePhone -Phone:$Phone -NoMetro:$NoMetro -TunnelOnly:$TunnelOnly -SetupVault:$SetupVault -MetroPort $MetroPort @ExtraArgs
+    cssh -Target $Target -ForcePhone -Phone:$Phone -NoMetro:$NoMetro -TunnelOnly:$TunnelOnly -SetupVault:$SetupVault -SyncGitHub:$SyncGitHub -MetroPort $MetroPort @ExtraArgs
 }
 
 function cssh {
@@ -492,6 +790,8 @@ function cssh {
 
         [switch]$SetupVault,
 
+        [switch]$SyncGitHub,
+
         [int]$MetroPort = 8081,
 
         [Parameter(ValueFromRemainingArguments = $true)]
@@ -508,9 +808,11 @@ function cssh {
     $cleanKey = $lookupKey -replace '^(c?ssh)', ''
     if (-not $cleanKey) { $cleanKey = $lookupKey }
 
-    # Determine target email account
+    # Determine target email account & alias key
     $account = ""
+    $resolvedAliasKey = ""
     if ($map.ContainsKey($cleanKey)) {
+        $resolvedAliasKey = $cleanKey
         $entry = $map[$cleanKey]
         if ($entry -is [hashtable] -and $entry.ContainsKey("email")) {
             $account = $entry["email"]
@@ -520,6 +822,7 @@ function cssh {
             $account = [string]$entry
         }
     } elseif ($map.ContainsKey($lookupKey)) {
+        $resolvedAliasKey = $lookupKey
         $entry = $map[$lookupKey]
         if ($entry -is [hashtable] -and $entry.ContainsKey("email")) {
             $account = $entry["email"]
@@ -584,8 +887,30 @@ bash "$VAULT_DIR/setup.sh"
             Write-Warning "Vault provisioning exited with code $LASTEXITCODE."
         } else {
             $script:LastVaultProvisionOk = $true
+            if (Get-SavedGitHubToken) {
+                Sync-CloudShellGitHubAuth -Account $account -AliasKey $resolvedAliasKey | Out-Null
+            }
         }
         return
+    }
+
+    if ($SyncGitHub) {
+        if (-not (Get-SavedGitHubToken)) {
+            if (-not (Set-CloudShellGitHubAuth)) { return }
+        }
+        Sync-CloudShellGitHubAuth -Account $account -AliasKey $resolvedAliasKey | Out-Null
+        return
+    }
+
+    if (-not $TunnelOnly) {
+        $savedTok = Get-SavedGitHubToken
+        if ($savedTok -and $resolvedAliasKey -and $map.ContainsKey($resolvedAliasKey)) {
+            $curHash = Get-GitHubTokenFingerprint -Token $savedTok
+            if ($map[$resolvedAliasKey].githubSyncedHash -ne $curHash) {
+                Write-Host "==> Auto-syncing 1-time GitHub build auth to [$account]..." -ForegroundColor Cyan
+                Sync-CloudShellGitHubAuth -Account $account -AliasKey $resolvedAliasKey | Out-Null
+            }
+        }
     }
 
     if ($Phone) {
@@ -836,6 +1161,14 @@ if ($Install) {
     Install-CloudShellProfile
 } elseif ($Interactive) {
     Start-CloudShellInteractiveLinker
+} elseif ($SetupGitHub) {
+    Set-CloudShellGitHubAuth -Force -SyncAll:$SyncGitHub
+} elseif ($SyncGitHub) {
+    if ($Connect) {
+        cssh -Target $Connect -SyncGitHub
+    } else {
+        Set-CloudShellGitHubAuth -SyncAll
+    }
 } elseif ($List) {
     Get-CloudShellAlias
 } elseif ($Connect) {

@@ -374,6 +374,7 @@ export CBM_CACHE_DIR="/tmp/cbm-cache-$(id -u 2>/dev/null || echo user)"
 export CBM_MEM_BUDGET_MB="512"
 mkdir -p /tmp/cargo-target /tmp/npm-cache /tmp/pip-cache /tmp/go-build /tmp/go-mod /tmp/.gradle "$CBM_CACHE_DIR" 2>/dev/null || true
 chmod 700 "$CBM_CACHE_DIR" 2>/dev/null || true
+[ -f "$HOME/.config/cloudshell-vault/gh.env" ] && . "$HOME/.config/cloudshell-vault/gh.env"
 """
 env_file.write_text(env_script, encoding='utf-8')
 

@@ -39,6 +39,15 @@ for bin in git node rg jq agy herdr codebase-memory-mcp gh python3; do
   fi
 done
 
+if command -v gh >/dev/null 2>&1; then
+  if gh auth status >/dev/null 2>&1; then
+    GH_USER="$(gh api user --jq '.login' 2>/dev/null || echo 'authenticated')"
+    pass "GitHub CLI auth" "$GH_USER (GitHub Actions CI offload ready)"
+  else
+    warn "GitHub CLI auth" "NOT logged in (Android/APK offload blocked; run Link-CloudShell.bat -> [2] on Windows PC, cssh <alias> -SyncGitHub, or gh auth login)"
+  fi
+fi
+
 if p="$(command -v hc 2>/dev/null)"; then
   pass "Optional hc fallback" "$p"
 else

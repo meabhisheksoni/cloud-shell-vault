@@ -55,9 +55,9 @@ Never repeat these exact failure modes from live Cloud Shell + Windows + Android
 
 ---
 
-## ⚡ PHASE 0: MANDATORY PRE-FLIGHT PROBE (RUN FIRST)
+## ⚡ PHASE 0: MANDATORY PRE-FLIGHT PROBE & FAIL-CLOSED AUTH GATE (RUN FIRST)
 
-Run inside Cloud Shell before generating any instructions or scripts:
+Run inside Cloud Shell before generating code, scripts, or triggering any APK build:
 ```bash
 echo "Cloud Shell Account: $(gcloud config get-value account 2>/dev/null)"
 echo "GitHub Auth:"; gh auth status 2>&1 || true
@@ -66,6 +66,13 @@ echo "Node Paths:"; which -a node; ls -d /usr/local/nvm/versions/node/*/bin 2>/d
 echo "Ports 5037/8081:"; ss -tln | grep -E ':5037 |:8081 ' || echo "5037/8081 free"
 bash ~/.gemini/config/skills/zero-bloat-cloud/scripts/resource_probe.sh
 ```
+
+> **HARD STOP RULE (`Never Crash Cloud Shell at 100% CPU`):**
+> If `gh auth status` fails (`non-zero exit`) when the user asks to compile/install an Android or React Native APK:
+> 1. **STOP IMMEDIATELY** before attempting any Gradle/APK build. **NEVER** fall back to running `./gradlew assembleDebug`, `./gradlew assembleRelease`, or NDK/CMake compilation inside Cloud Shell `/tmp` (`2` vCPU / `0 B` Swap will pin at `100%` CPU and crash the VM).
+> 2. Tell the user clearly why (`Cloud Shell only has 2 vCPU and 0 B Swap; GitHub Actions provides 4 vCPU / 16 GB RAM free without a credit card or phone SMS`), and give them the two exact fixes:
+>    - **Permanent 1-time PC setup (recommended — auto-syncs across ALL future Cloud Shells):** Double-click `Link-CloudShell.bat` on Windows PC and choose `[2] Setup / Sync 1-Time GitHub Build Auto-Auth` (`or run: cssh <alias> -SyncGitHub`).
+>    - **Or quick 1-shot in this terminal:** Run `gh auth login -h github.com -p https -w -s repo,workflow,codespace` once here.
 
 ---
 

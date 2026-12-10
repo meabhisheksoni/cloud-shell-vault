@@ -70,7 +70,9 @@ On first launch, your browser will open once for Google OAuth approval. Approve 
 | **Kotlin / non-Metro tab** | `cssh dev1 -NoMetro` *(keeps `:5037` ADB bridge while leaving `:8081` free for RN sessions)* |
 | **Force phone bridge** | `csshphonedev1` or `csshphone dev1` *(`-TunnelOnly` for browser Cloud Shell)* |
 | **Skip phone ports** | `cssh dev1 -NoPhone` |
-| **Provision vault remotely** | `cssh dev1 -SetupVault` *(installs `cloud-shell-vault` + skills on that account)* |
+| **Provision vault remotely** | `cssh dev1 -SetupVault` *(installs `cloud-shell-vault` + skills and auto-syncs saved 1-time GitHub token)* |
+| **1-time GitHub auto-auth (PC)** | `Set-CloudShellGitHubAuth` or double-click `Link-CloudShell.bat` option `[2]` *(DPAPI-encrypted locally; zero repeated `gh auth login`)* |
+| **Sync GitHub auth to shell** | `cssh dev1 -SyncGitHub` *(pushes saved 1-time GitHub token into `dev1` CLI/git without committing secrets to git)* |
 | **Direct email connect** | `cssh user@example.com` |
 
 ---

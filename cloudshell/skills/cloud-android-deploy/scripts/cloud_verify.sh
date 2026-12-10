@@ -50,7 +50,20 @@ offload_to_ci() {
   echo "[verify] OFFLOAD -> GitHub Actions ($reason)"
   cd "$PROJECT_DIR"
   if ! command -v gh >/dev/null 2>&1 || ! gh auth status >/dev/null 2>&1; then
-    echo "ERROR: Cloud offload requested ($reason), but gh is not authenticated." >&2
+    cat >&2 <<'EOF'
+====================================================================
+STOP: Cloud offload requested, but GitHub CLI (gh) is NOT logged in.
+Do NOT fall back to local Cloud Shell ./gradlew or /tmp APK builds
+(2 vCPU / 0 B Swap will hit 100% CPU and crash this VM).
+
+Fix in 1 step:
+  - Recommended (auto-authenticates ALL Cloud Shells forever):
+    Double-click Link-CloudShell.bat -> [2] Setup 1-Time GitHub Auth
+    (or run from Windows PowerShell: cssh <alias> -SyncGitHub)
+  - Or run once here:
+    gh auth login -h github.com -p https -w -s repo,workflow,codespace
+====================================================================
+EOF
     exit 1
   fi
   if [ ! -f ".github/workflows/$WORKFLOW_FILE" ]; then

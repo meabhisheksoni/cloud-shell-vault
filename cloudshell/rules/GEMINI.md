@@ -138,6 +138,9 @@ For ANY project (Web/Node, Python, Go, Android/Gradle, C/C++, Docker):
 ## 7. Cloud Shell Mobile, 4-Layer Hybrid Build & Zero-Tap Phone Deploy Directive
 When working with **React Native** or **Android/Kotlin** projects inside **Google Cloud Shell**, ALWAYS load and follow `~/.gemini/config/skills/cloud-android-deploy/SKILL.md` and abide by these invariants:
 
+- **0. Mandatory Fail-Closed GitHub Auth Gate & No-Local-APK Law (Never Crash Cloud Shell):**
+  - **NEVER** run `./gradlew assemble*`, `npx react-native build-android`, NDK/CMake builds, or local Android APK compiles inside Cloud Shell `/tmp` (`2` vCPU / `0 B` Swap saturates to `100%` CPU and crashes the session).
+  - Before coding or triggering any Android/Kotlin/RN APK build, verify `gh auth status >/dev/null 2>&1` FIRST. If `gh` is NOT authenticated: **STOP immediately**, refuse local `/tmp` APK fallback, explain that Android APK builds require `GitHub Actions` (`no credit card, 4 vCPU / 16 GB unlimited on public repos, 2,000 min/mo private`), and tell the user either to run `gh auth login -h github.com -p https -w -s repo,workflow,codespace` once here OR run `Link-CloudShell.bat` (`Set-CloudShellGitHubAuth` / `cssh <alias> -SyncGitHub`) on their Windows PC so every Cloud Shell auto-authenticates permanently.
 - **Know Both Environments (Cloud Shell vs. Local PC):**
   - You are running inside **Google Cloud Shell (Linux, `4.8 GB` `/home`, `~29 GB` `/tmp`, `7.8 GB` RAM, `0 B` Swap)**.
   - The user's local PC is frequently **Windows PowerShell** (`PS C:\...>`). NEVER send bash `curl /tmp/...`, `unzip`, `export`, `&&` (in PS 5.1), or `\` line continuations to a Windows PC.

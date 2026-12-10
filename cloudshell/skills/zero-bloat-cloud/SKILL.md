@@ -132,13 +132,13 @@ Never execute standard build commands without applying their respective ephemera
   export MAVEN_OPTS="-Dmaven.repo.local=/tmp/bloatless_m2"
   ```
 - **Execution Rules:**
-  1. Disable background daemons and cap Gradle/Kotlin workers to prevent OOM (`0 B` Swap) on `2`-vCPU Cloud Shells:
+  1. **NEVER compile Android APKs (`./gradlew assemble*`, NDK, or React Native native builds) inside Cloud Shell `/tmp`** (`2` vCPU / `0 B` Swap hits `100%` CPU and crashes the session). Verify `gh auth status` FIRST; if unauthenticated, **STOP and instruct the user** to authenticate GitHub (`Link-CloudShell.bat` option `[2]` on Windows PC or `gh auth login`) so builds offload cleanly to GitHub Actions or Codespaces.
+  2. Disable background daemons and cap tiny unit/syntax tasks (`never full APKs`) when explicitly forced (`cloud_verify.sh --force-local` only on `GREEN` load):
      ```bash
      export GRADLE_OPTS="-Dorg.gradle.daemon=false -Dorg.gradle.workers.max=1 -Xmx1536m -Dkotlin.compiler.execution.strategy=in-process"
      ```
-     *(Prefer GitHub Actions or Codespaces over local Gradle builds; audit live CPU and RAM with `scripts/resource_probe.sh` first.)*
-  2. Stop stray daemons immediately: `./gradlew --stop 2>/dev/null || true`.
-  3. Wipe intermediate build folders: `rm -rf build/` or retain only the output APK/AAB.
+  3. Stop stray daemons immediately: `./gradlew --stop 2>/dev/null || true`.
+  4. Wipe intermediate build folders: `rm -rf build/` or retain only the output APK/AAB.
 
 ### 6. ⚙️ C / C++ (`CMakeLists.txt`, `Makefile`)
 - **Core Principle:** Out-of-source builds strictly in `/tmp`.
