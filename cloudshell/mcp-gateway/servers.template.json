@@ -1,0 +1,17 @@
+{
+  "codebase-memory-mcp": {
+    "command": "__CBM_BIN__",
+    "args": [],
+    "env": {
+      "CBM_CACHE_DIR": "/tmp/cbm-cache",
+      "CBM_MEM_BUDGET_MB": "512"
+    },
+    "serverInfo": {
+      "name": "codebase-memory-mcp",
+      "version": "0.10.8"
+    },
+    "capabilities": {
+      "tools": {}
+    }
+  }
+}

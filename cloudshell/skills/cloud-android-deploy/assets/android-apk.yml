@@ -1,0 +1,101 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: 'debug (Metro Live) or release (Standalone multi-app APK)'
+        required: true
+        default: 'debug'
+        type: choice
+        options:
+          - debug
+          - release
+      test_only:
+        description: 'Run verification tests without building or uploading APK'
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        if: hashFiles('package.json') != ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      # Do NOT use android-actions/setup-android@v3 (deprecated `tools` package fails on cmdline-tools 16.0).
+      - name: Accept Android SDK Licenses & Ensure Required SDK Packages
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER=$(ls -d "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -n 1)
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.1.12297006"
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install JS dependencies & Verify JS/TS
+        if: hashFiles('package.json') != ''
+        run: |
+          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+          if [ -f tsconfig.json ]; then npx tsc --noEmit; fi
+          if grep -q '"test"' package.json; then npm test -- --watchAll=false; fi
+
+      - name: Run Kotlin / Android Unit Tests
+        if: hashFiles('package.json') == '' || inputs.test_only == true
+        run: |
+          ANDROID_DIR=.
+          [ -d android ] && ANDROID_DIR=android
+          if [ -f "$ANDROID_DIR/gradlew" ]; then
+            cd "$ANDROID_DIR"
+            chmod +x ./gradlew
+            ./gradlew testDebugUnitTest --no-daemon
+          fi
+
+      - name: Build Android APK
+        if: inputs.test_only != true
+        env:
+          BUILD_TYPE: ${{ inputs.build_type || 'debug' }}
+        run: |
+          ANDROID_DIR=.
+          [ -d android ] && ANDROID_DIR=android
+          cd "$ANDROID_DIR"
+          chmod +x ./gradlew
+          if [ "$BUILD_TYPE" = "release" ]; then
+            ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a
+            APK=$(find app/build/outputs/apk/release -maxdepth 2 -name '*.apk' | head -n 1)
+          else
+            ./gradlew assembleDebug --no-daemon -PreactNativeArchitectures=arm64-v8a
+            APK=$(find app/build/outputs/apk/debug -maxdepth 2 -name '*.apk' | head -n 1)
+          fi
+          cp "$APK" "$GITHUB_WORKSPACE/app.apk"
+
+      - name: Upload APK artifact
+        if: inputs.test_only != true
+        uses: actions/upload-artifact@v4
+        with:
+          name: rn-minimal-apk
+          path: app.apk
+          retention-days: 2

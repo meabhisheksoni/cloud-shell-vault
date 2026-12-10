@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# Zero-Mutation Pre-Flight Health Check & Parity Doctor for Cloud Shell Case 3
+# Modes: default (strict exit 1 on fail), --deep (CBM + gateway test), --non-strict
+# ==============================================================================
+set -uo pipefail
+
+DEEP=0
+NON_STRICT=0
+for arg in "$@"; do
+  case "$arg" in
+    --deep) DEEP=1 ;;
+    --non-strict) NON_STRICT=1 ;;
+  esac
+done
+
+TARGET_HOME="${HOME:-/home/$(whoami)}"
+NVM_BIN="$(ls -d /usr/local/nvm/versions/node/v2*/bin 2>/dev/null | sort -V | tail -n 1 || true)"
+[ -n "$NVM_BIN" ] && export PATH="$NVM_BIN:$PATH"
+export PATH="$TARGET_HOME/.local/bin:$PATH"
+
+FAIL=0
+WARN=0
+
+pass() { echo "[PASS] $1 -> $2"; }
+warn() { WARN=$((WARN + 1)); echo "[WARN] $1 -> $2"; }
+fail() { FAIL=$((FAIL + 1)); echo "[FAIL] $1 -> $2"; }
+
+echo "=========================================================="
+echo " Cloud Shell Vault + Herdr Case 3 Parity Doctor"
+echo "=========================================================="
+
+# 1. Core tools
+for bin in git node rg jq agy hc codebase-memory-mcp gh python3; do
+  if p="$(command -v "$bin" 2>/dev/null)"; then
+    pass "Tool $bin" "$p"
+  else
+    fail "Tool $bin" "Not found on PATH"
+  fi
+done
+
+if p="$(command -v agy-auth 2>/dev/null)"; then
+  pass "Optional agy-auth" "$p"
+else
+  warn "Optional agy-auth" "Not installed (install via npm install -g @fikrilal/agy-auth)"
+fi
+
+if command -v node >/dev/null 2>&1; then
+  NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
+  if [ "$NODE_MAJOR" -ge 20 ]; then
+    pass "Node version" "v$(node -v | tr -d 'v')"
+  else
+    fail "Node version" "Found node $(node -v); expected >= 20 via NVM"
+  fi
+fi
+
+# 2. Login shell exports check
+if [ -f "$TARGET_HOME/.profile" ] && grep -q "CBM_CACHE_DIR" "$TARGET_HOME/.profile"; then
+  pass "~/.profile exports" "CBM_CACHE_DIR and PATH present"
+else
+  fail "~/.profile exports" "Missing CLOUD-SHELL-VAULT-ENV block"
+fi
+
+if [ -f "$TARGET_HOME/.bash_profile" ]; then
+  if grep -q ".profile" "$TARGET_HOME/.bash_profile"; then
+    pass "~/.bash_profile chain" "Sources ~/.profile cleanly"
+  else
+    fail "~/.bash_profile chain" "Exists without sourcing ~/.profile (login hc shells will miss NVM/CBM!)"
+  fi
+fi
+
+# 3. Deployed files
+req_files=(
+  "$TARGET_HOME/GEMINI.md"
+  "$TARGET_HOME/.gemini/config/rules/build_policy.md"
+  "$TARGET_HOME/.config/herdr-core/templates/agy-worker.md"
+  "$TARGET_HOME/.config/herdr-core/templates/agy-planner.md"
+  "$TARGET_HOME/.gemini/config/skills/herdr-orchestrator/SKILL.md"
+  "$TARGET_HOME/.agents/skills/codebase-memory/SKILL.md"
+  "$TARGET_HOME/.gemini/agents/codebase-memory.md"
+  "$TARGET_HOME/.gemini/config/plugins/reload-auth/reload_auth.py"
+  "$TARGET_HOME/.gemini/mcp-gateway/lazy-mcp-gateway.js"
+  "$TARGET_HOME/.gemini/mcp-gateway/servers.json"
+  "$TARGET_HOME/.gemini/config/mcp_config.json"
+)
+for rf in "${req_files[@]}"; do
+  if [ -f "$rf" ]; then
+    pass "File" "$rf"
+  else
+    fail "File" "Missing: $rf"
+  fi
+done
+
+# 4. Live hc templates check
+if command -v hc >/dev/null 2>&1; then
+  TPL_JSON="$(hc templates --json 2>/dev/null || true)"
+  if printf "%s" "$TPL_JSON" | python3 -c "import sys, json; names={t['name'] for t in json.load(sys.stdin).get('templates', [])}; sys.exit(0 if {'agy-worker','agy-planner'} <= names else 1)" 2>/dev/null; then
+    pass "hc templates --json" "Registered agy-worker and agy-planner"
+  else
+    fail "hc templates --json" "Missing agy-worker or agy-planner in ~/.config/herdr-core/templates"
+  fi
+fi
+
+# 5. JSON validation
+for jf in "$TARGET_HOME/.gemini/mcp-gateway/servers.json" "$TARGET_HOME/.gemini/config/mcp_config.json"; do
+  if [ -f "$jf" ]; then
+    if python3 -m json.tool "$jf" >/dev/null 2>&1; then
+      pass "JSON syntax" "$jf"
+    else
+      fail "JSON syntax" "Invalid JSON in $jf"
+    fi
+  fi
+done
+
+# 6. Deep checks (CBM CLI + Gateway cold probe)
+if [ "$DEEP" -eq 1 ]; then
+  CBM_CACHE_DIR="${CBM_CACHE_DIR:-/tmp/cbm-cache-$(id -u 2>/dev/null || echo user)}"
+  mkdir -p "$CBM_CACHE_DIR" && chmod 700 "$CBM_CACHE_DIR" 2>/dev/null || true
+  if command -v codebase-memory-mcp >/dev/null 2>&1; then
+    if CBM_OUT="$(echo '{}' | CBM_CACHE_DIR="$CBM_CACHE_DIR" codebase-memory-mcp cli --json list_projects 2>&1)"; then
+      pass "CBM CLI probe" "list_projects returned cleanly"
+    else
+      warn "CBM CLI probe" "Returned non-zero: $CBM_OUT"
+    fi
+  fi
+  if [ -x "$TARGET_HOME/.gemini/mcp-gateway/test-gateway.sh" ]; then
+    if bash "$TARGET_HOME/.gemini/mcp-gateway/test-gateway.sh"; then
+      pass "Lazy MCP gateway" "Cold handshake & 0-spawn guard passed"
+    else
+      fail "Lazy MCP gateway" "Cold handshake check failed"
+    fi
+  fi
+fi
+
+# 7. Live resource probe
+if [ -x "$TARGET_HOME/.gemini/config/skills/zero-bloat-cloud/scripts/resource_probe.sh" ]; then
+  bash "$TARGET_HOME/.gemini/config/skills/zero-bloat-cloud/scripts/resource_probe.sh" || true
+fi
+
+echo "----------------------------------------------------------"
+echo "Summary -> Failures: $FAIL | Warnings: $WARN"
+if [ "$NON_STRICT" -eq 0 ] && [ "$FAIL" -gt 0 ]; then
+  exit 1
+fi
+exit 0

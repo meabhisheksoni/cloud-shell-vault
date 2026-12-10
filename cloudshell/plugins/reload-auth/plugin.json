@@ -1,0 +1,4 @@
+{
+  "name": "reload-auth",
+  "description": "Reloads authentication credentials and tokens from disk for account rotation."
+}

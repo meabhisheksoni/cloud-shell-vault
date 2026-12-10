@@ -1,0 +1,3 @@
+name = "reload-auth"
+description = "Reload authentication credentials and tokens from disk"
+prompt = "Run python3 \"$HOME/.gemini/config/plugins/reload-auth/reload_auth.py\" to clear the cached OAuth token, re-read global credentials from disk, and re-initialize client authentication."

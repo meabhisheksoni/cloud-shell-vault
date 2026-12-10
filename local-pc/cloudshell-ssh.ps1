@@ -1,0 +1,843 @@
+# ==============================================================================
+# Google Cloud Shell Native SSH Engine for Windows (Local PC)
+# Multi-account SSH shortcut manager, keep-alive engine & automatic phone bridge.
+# Enables shortcuts like: csshwork, csshdev1, csshpersonal, csshphonework
+# ==============================================================================
+
+[CmdletBinding()]
+param(
+    [switch]$Install,
+    [switch]$List,
+    [switch]$Interactive,
+    [string]$Connect
+)
+
+# ------------------------------------------------------------------------------
+# 1. Environment & Path Initialization
+# ------------------------------------------------------------------------------
+$gcloudBin = "$env:LOCALAPPDATA\Google\Cloud SDK\google-cloud-sdk\bin"
+if ((Test-Path $gcloudBin) -and ($env:Path -notlike "*$gcloudBin*")) {
+    $env:Path += ";$gcloudBin"
+}
+
+$aliasesFile = Join-Path $HOME ".cloudshell-aliases.json"
+$script:LastVaultProvisionOk = $true
+
+# ------------------------------------------------------------------------------
+# 2. Alias Storage Management (Supports Rich Metadata & String Backwards-Compat)
+# ------------------------------------------------------------------------------
+function Get-CloudShellStorage {
+    if (-not (Test-Path $aliasesFile)) {
+        $defaultConfig = @{
+            aliases = @{}
+        }
+        $json = $defaultConfig | ConvertTo-Json -Depth 4
+        Set-Content -Path $aliasesFile -Value $json -Encoding UTF8
+        return @{}
+    }
+
+    try {
+        $data = Get-Content -Path $aliasesFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        $result = @{}
+        if ($data.aliases) {
+            foreach ($prop in $data.aliases.PSObject.Properties) {
+                if ($prop.Value -is [string]) {
+                    $result[$prop.Name] = @{
+                        email     = [string]$prop.Value
+                        projectId = ""
+                        linuxUser = ""
+                        hostname  = ""
+                    }
+                } else {
+                    $valObj = $prop.Value
+                    $result[$prop.Name] = @{
+                        email     = if ($valObj.email) { [string]$valObj.email } else { "" }
+                        projectId = if ($valObj.projectId) { [string]$valObj.projectId } else { "" }
+                        linuxUser = if ($valObj.linuxUser) { [string]$valObj.linuxUser } else { "" }
+                        hostname  = if ($valObj.hostname) { [string]$valObj.hostname } else { "" }
+                    }
+                }
+            }
+        }
+        return $result
+    } catch {
+        Write-Warning "Could not parse $aliasesFile. Using empty alias list."
+        return @{}
+    }
+}
+
+function Save-CloudShellStorage {
+    param([hashtable]$AliasesMap)
+    $configObj = @{ aliases = $AliasesMap }
+    $json = $configObj | ConvertTo-Json -Depth 4
+    Set-Content -Path $aliasesFile -Value $json -Encoding UTF8
+}
+
+# ------------------------------------------------------------------------------
+# 3. Dynamic Shortcut & Phone Helper Registration (e.g. csshdev1, csshphonedev1)
+# ------------------------------------------------------------------------------
+function Register-SingleCloudShellShortcut {
+    param(
+        [Parameter(Mandatory = $true)][string]$ShortcutName,
+        [Parameter(Mandatory = $true)][string]$AliasKey
+    )
+
+    $csshBlock = [ScriptBlock]::Create("cssh '$AliasKey' @args")
+    Set-Item -Path "Function:global:cssh$ShortcutName" -Value $csshBlock -Force -ErrorAction SilentlyContinue
+
+    $phoneBlock = [ScriptBlock]::Create("cssh '$AliasKey' -ForcePhone @args")
+    Set-Item -Path "Function:global:csshphone$ShortcutName" -Value $phoneBlock -Force -ErrorAction SilentlyContinue
+}
+
+function Register-CloudShellDynamicShortcuts {
+    $map = Get-CloudShellStorage
+    foreach ($aliasKey in $map.Keys) {
+        $cleanKey = $aliasKey -replace '^(c?ssh)', ''
+        if (-not $cleanKey) { $cleanKey = $aliasKey }
+
+        Register-SingleCloudShellShortcut -ShortcutName $cleanKey -AliasKey $aliasKey
+        if ($cleanKey -ne $aliasKey) {
+            Register-SingleCloudShellShortcut -ShortcutName $aliasKey -AliasKey $aliasKey
+        }
+    }
+}
+
+# ------------------------------------------------------------------------------
+# 4. Interactive 1-Click Multi-Line Probe Linker
+# ------------------------------------------------------------------------------
+function ConvertFrom-CloudShellProbeText {
+    <#
+    .SYNOPSIS
+    Extracts Email Account, Project ID, Linux User, and Hostname from Cloud Shell probe text.
+    #>
+    param([string]$Text)
+    $parsed = @{ email = ""; projectId = ""; linuxUser = ""; hostname = "" }
+    if (-not $Text) { return $parsed }
+
+    if ($Text -match '(?m)^[ \t]*Email Account:[ \t]*([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})') {
+        $parsed.email = $matches[1].Trim()
+    } elseif ($Text -match '([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})') {
+        $parsed.email = $matches[1].Trim()
+    }
+    if ($Text -match '(?m)^[ \t]*Project ID:[ \t]*(\S[^\r\n]*)') {
+        $p = $matches[1].Trim()
+        if ($p -ne '(unset)') { $parsed.projectId = $p }
+    }
+    if ($Text -match '(?m)^[ \t]*Linux User:[ \t]*(\S[^\r\n]*)') {
+        $parsed.linuxUser = $matches[1].Trim()
+    }
+    if ($Text -match '(?m)^[ \t]*Hostname:[ \t]*(\S[^\r\n]*)') {
+        $parsed.hostname = $matches[1].Trim()
+    }
+    return $parsed
+}
+
+function Start-CloudShellInteractiveLinker {
+    [CmdletBinding()]
+    param()
+
+    Write-Host "==================================================================" -ForegroundColor Cyan
+    Write-Host "  Google Cloud Shell Shortcut & Multi-Account Linker" -ForegroundColor Green
+    Write-Host "==================================================================" -ForegroundColor Cyan
+    Write-Host "Link any Google Cloud Shell to your PC in 1 step." -ForegroundColor White
+    Write-Host ""
+    $probeOneLiner = 'printf ''Email Account: %s\nProject ID:    %s\nLinux User:    %s\nHostname:      %s\n'' "$(gcloud config get-value account 2>/dev/null)" "$(gcloud config get-value project 2>/dev/null)" "$(whoami)" "$(hostname)"'
+    Write-Host "[Step 1] Copy & run this command inside Google Cloud Shell (website):" -ForegroundColor Yellow
+    Write-Host "  $probeOneLiner" -ForegroundColor Gray
+    Write-Host ""
+
+    # Ensure profile installer has run at least once
+    $permanentScript = Join-Path (Join-Path $HOME ".cloudshell") "cloudshell-ssh.ps1"
+    if (-not (Test-Path $permanentScript)) {
+        Write-Host "==> Initializing profile environment on this PC..." -ForegroundColor Yellow
+        Install-CloudShellProfile
+        Write-Host ""
+    }
+
+    $rawText = ""
+    $clipboardContent = ""
+    try {
+        $clipboardContent = Get-Clipboard -Raw -ErrorAction SilentlyContinue
+    } catch {
+        $clipboardContent = ""
+    }
+
+    if ($clipboardContent -match '(?m)^[ \t]*Email Account:[ \t]*([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})') {
+        Write-Host "[+] Cloud Shell probe metadata detected in your Clipboard!" -ForegroundColor Green
+        Write-Host "------------------------------------------------------------------" -ForegroundColor DarkGray
+        Write-Host $clipboardContent.Trim() -ForegroundColor Gray
+        Write-Host "------------------------------------------------------------------" -ForegroundColor DarkGray
+        $choice = Read-Host "Use these clipboard details? [Y/n]"
+        if (-not $choice -or $choice.Trim().ToLower() -eq 'y') {
+            $rawText = $clipboardContent
+        }
+    }
+
+    if (-not $rawText) {
+        Write-Host "[*] Paste your complete Cloud Shell probe output below." -ForegroundColor Yellow
+        Write-Host "   (Paste all lines, then press Enter on an empty line):" -ForegroundColor DarkGray
+        Write-Host ""
+
+        $lines = @()
+        while ($true) {
+            $line = Read-Host
+            if ($null -eq $line) { break }
+            $trimmed = $line.Trim()
+            if ($trimmed -eq "" -and $lines.Count -gt 0) {
+                break
+            }
+            if ($trimmed -ne "") {
+                $lines += $line
+            }
+        }
+        $rawText = $lines -join "`n"
+    }
+
+    # Extract fields via shared probe parser
+    $parsed = ConvertFrom-CloudShellProbeText -Text $rawText
+    $email = $parsed.email
+    $projectId = $parsed.projectId
+    $linuxUser = $parsed.linuxUser
+    $hostname = $parsed.hostname
+
+    if (-not $email) {
+        $inputEmail = Read-Host "Enter Google Account Email"
+        if ($inputEmail) { $email = $inputEmail.Trim() }
+    }
+
+    if (-not $email) {
+        Write-Error "Google Account Email could not be determined. Aborting."
+        Read-Host "Press Enter to exit..."
+        return
+    }
+
+    Write-Host ""
+    Write-Host "==================================================================" -ForegroundColor Cyan
+    Write-Host "  Extracted Cloud Shell Metadata" -ForegroundColor Green
+    Write-Host "==================================================================" -ForegroundColor Cyan
+    Write-Host "  Email Account : $email" -ForegroundColor White
+    if ($projectId) { Write-Host "  Project ID    : $projectId" -ForegroundColor White }
+    if ($linuxUser) { Write-Host "  Linux User    : $linuxUser" -ForegroundColor White }
+    if ($hostname)  { Write-Host "  Hostname      : $hostname" -ForegroundColor White }
+    Write-Host "==================================================================" -ForegroundColor Cyan
+    Write-Host ""
+
+    Write-Host "Pick a shortcut name for this Cloud Shell instance." -ForegroundColor Yellow
+    Write-Host "Examples: dev1, work, client1, lab" -ForegroundColor DarkGray
+    $inputShortcut = Read-Host "Enter shortcut name"
+    $rawShortcut = if ($inputShortcut) { ($inputShortcut.Trim().ToLower()) -replace '\s+', '' } else { "cs1" }
+    # Strip any leading 'cssh' or 'ssh' prefix typed by the user
+    $shortcut = $rawShortcut -replace '^(c?ssh)', ''
+    if (-not $shortcut) { $shortcut = $rawShortcut }
+
+    # Save to persistent storage
+    $map = Get-CloudShellStorage
+    $map[$shortcut] = @{
+        email     = $email
+        projectId = $projectId
+        linuxUser = $linuxUser
+        hostname  = $hostname
+        addedAt   = (Get-Date).ToString("yyyy-MM-dd HH:mm:ss")
+    }
+    Save-CloudShellStorage -AliasesMap $map
+
+    # Define function globally immediately (both cssh<name> and csshphone<name>)
+    $funcName = "cssh$shortcut"
+    Register-SingleCloudShellShortcut -ShortcutName $shortcut -AliasKey $shortcut
+    if ($rawShortcut -ne $shortcut) {
+        Register-SingleCloudShellShortcut -ShortcutName $rawShortcut -AliasKey $shortcut
+    }
+
+    Write-Host ""
+    Write-Host "[OK] Shortcut created successfully: $funcName" -ForegroundColor Green
+
+    # Check OAuth credentials
+    $loggedAccounts = @(& gcloud auth list --format="value(account)" 2>$null)
+    if ($loggedAccounts -notcontains $email) {
+        Write-Host ""
+        Write-Host "==> Account [$email] requires one-time Google OAuth authorization." -ForegroundColor Yellow
+        $authChoice = Read-Host "Authorize in your web browser right now? [Y/n]"
+        if (-not $authChoice -or $authChoice.Trim().ToLower() -eq 'y') {
+            Write-Host "==> Opening Google login in your default web browser..." -ForegroundColor Cyan
+            & gcloud auth login $email
+            if ($LASTEXITCODE -ne 0) {
+                Write-Warning "Google login did not complete cleanly (exit code $LASTEXITCODE). Re-run: gcloud auth login $email"
+            }
+        } else {
+            Write-Host "==> Browser will open automatically on your first connection." -ForegroundColor DarkGray
+        }
+    } else {
+        Write-Host "[OK] Google Cloud SDK credentials for [$email] are already active." -ForegroundColor Green
+    }
+
+    Write-Host ""
+    $script:LastVaultProvisionOk = $true
+    $vaultChoice = Read-Host "Bootstrap cloud-shell-vault (Herdr + CBM + skills) inside [$funcName] now? [y/N]"
+    if ($vaultChoice -and ($vaultChoice.Trim().ToLower() -eq 'y')) {
+        cssh -Target $shortcut -SetupVault
+    } else {
+        Write-Host "  (Optional later: $funcName -SetupVault)" -ForegroundColor DarkGray
+    }
+
+    Write-Host ""
+    if ($script:LastVaultProvisionOk) {
+        Write-Host "==================================================================" -ForegroundColor Green
+        Write-Host "  SETUP COMPLETE!" -ForegroundColor Green
+    } else {
+        Write-Host "==================================================================" -ForegroundColor Yellow
+        Write-Host "  SHORTCUT SAVED (VAULT PROVISIONING INCOMPLETE)" -ForegroundColor Yellow
+        Write-Host "  Retry anytime via: $funcName -SetupVault" -ForegroundColor Yellow
+    }
+    Write-Host "==================================================================" -ForegroundColor Green
+    Write-Host "You can now connect to this Cloud Shell anytime by typing:" -ForegroundColor White
+    Write-Host "  $funcName" -ForegroundColor Cyan
+    Write-Host "  (or: cssh $shortcut)" -ForegroundColor Cyan
+    Write-Host "  Note: Open a new PowerShell window (or run: . `$PROFILE) to use $funcName." -ForegroundColor DarkGray
+    Write-Host "==================================================================" -ForegroundColor Green
+    Write-Host ""
+    Read-Host "Press Enter to exit..."
+}
+
+# ------------------------------------------------------------------------------
+# 5. Alias Management Functions (Add, Remove, List)
+# ------------------------------------------------------------------------------
+function Add-CloudShellAlias {
+    [CmdletBinding()]
+    param(
+        [Parameter(Position = 0)]
+        [string]$Alias,
+
+        [Parameter(Position = 1)]
+        [string]$Email,
+
+        [Parameter(ValueFromPipeline = $true)]
+        [string]$ProbeOutput
+    )
+
+    # If called without arguments, launch interactive wizard
+    if (-not $Alias -and -not $Email -and -not $ProbeOutput) {
+        Start-CloudShellInteractiveLinker
+        return
+    }
+
+    $parsed = ConvertFrom-CloudShellProbeText -Text $ProbeOutput
+    if (-not $Email) { $Email = $parsed.email }
+    $projectId = $parsed.projectId
+    $linuxUser = $parsed.linuxUser
+    $hostname = $parsed.hostname
+
+    if (-not $Alias) {
+        $Alias = Read-Host "Enter shortcut alias name (e.g. dev1, work)"
+    }
+    if (-not $Email) {
+        $Email = Read-Host "Enter Google account email for [$Alias]"
+    }
+
+    $Alias = $Alias.Trim().ToLower()
+    $Email = $Email.Trim()
+
+    if (-not $Alias -or -not $Email) {
+        Write-Error "Both Alias and Email must be provided."
+        return
+    }
+
+    $map = Get-CloudShellStorage
+    $map[$Alias] = @{
+        email     = $Email
+        projectId = $projectId
+        linuxUser = $linuxUser
+        hostname  = $hostname
+        addedAt   = (Get-Date).ToString("yyyy-MM-dd HH:mm:ss")
+    }
+    Save-CloudShellStorage -AliasesMap $map
+
+    $funcName = "cssh$Alias"
+    Register-SingleCloudShellShortcut -ShortcutName $Alias -AliasKey $Alias
+
+    Write-Host "[OK] Registered shortcuts: $funcName, csshphone$Alias -> $Email" -ForegroundColor Green
+    Write-Host "[*] Connect anytime by typing: $funcName  (or: cssh $Alias / csshphone $Alias)" -ForegroundColor Cyan
+}
+
+function Remove-CloudShellAlias {
+    param([Parameter(Mandatory = $true, Position = 0)][string]$Alias)
+    $Alias = $Alias.Trim().ToLower()
+    $map = Get-CloudShellStorage
+    if ($map.ContainsKey($Alias)) {
+        $entry = $map[$Alias]
+        $email = if ($entry.email) { $entry.email } else { $entry }
+        $map.Remove($Alias)
+        Save-CloudShellStorage -AliasesMap $map
+        $funcName = "cssh$Alias"
+        Remove-Item -Path "Function:global:$funcName" -Force -ErrorAction SilentlyContinue
+        Remove-Item -Path "Function:global:csshphone$Alias" -Force -ErrorAction SilentlyContinue
+        Write-Host "[OK] Removed shortcut [$Alias] ($email)." -ForegroundColor Green
+    } else {
+        Write-Warning "Alias [$Alias] not found in $aliasesFile."
+    }
+}
+
+function Get-CloudShellAlias {
+    $map = Get-CloudShellStorage
+    Write-Host "==================================================================" -ForegroundColor Cyan
+    Write-Host "  Google Cloud Shell Configured Shortcuts" -ForegroundColor Green
+    Write-Host "==================================================================" -ForegroundColor Cyan
+    if ($map.Count -eq 0) {
+        Write-Host "No shortcuts registered yet. Run 'Add-CloudShellAlias' or double-click Link-CloudShell.bat." -ForegroundColor Yellow
+    } else {
+        $rows = foreach ($k in $map.Keys) {
+            $entry = $map[$k]
+            $email = if ($entry.email) { $entry.email } else { $entry }
+            $proj = if ($entry.projectId) { $entry.projectId } else { "-" }
+            $cleanK = $k -replace '^(c?ssh)', ''
+            if (-not $cleanK) { $cleanK = $k }
+            [PSCustomObject]@{
+                Shortcut       = "cssh$cleanK"
+                PhoneShortcut  = "csshphone$cleanK"
+                CommandAlias   = "cssh $k"
+                GoogleAccount  = $email
+                ProjectID      = $proj
+            }
+        }
+        $rows | Format-Table -AutoSize
+    }
+    Write-Host "Tip: Double-click Link-CloudShell.bat to paste multi-line details and link new accounts." -ForegroundColor DarkGray
+    Write-Host "==================================================================" -ForegroundColor Cyan
+}
+
+# ------------------------------------------------------------------------------
+# 6. Phone ADB / Metro Bridge Helpers & Core Connection Engine (cssh / csshphone)
+# ------------------------------------------------------------------------------
+function Find-AdbExecutable {
+    $cmd = Get-Command adb -ErrorAction SilentlyContinue
+    if ($cmd -and $cmd.Source) { return $cmd.Source }
+
+    $candidates = @(
+        "C:\androids\platform-tools\adb.exe",
+        "C:\scrcpy-win32-v3.1\adb.exe",
+        (Join-Path $HOME "scoop\shims\adb.exe"),
+        (Join-Path $env:LOCALAPPDATA "platform-tools\adb.exe"),
+        (Join-Path $env:LOCALAPPDATA "Android\Sdk\platform-tools\adb.exe"),
+        (Join-Path $HOME "AppData\Local\platform-tools\adb.exe")
+    )
+    foreach ($path in $candidates) {
+        if ($path -and (Test-Path $path)) { return $path }
+    }
+    return $null
+}
+
+function Test-LocalTcpPortInUse {
+    param([int]$Port = 8081)
+    $client = $null
+    try {
+        $client = New-Object System.Net.Sockets.TcpClient
+        $iar = $client.BeginConnect("127.0.0.1", $Port, $null, $null)
+        $connected = $iar.AsyncWaitHandle.WaitOne(120, $false)
+        if ($connected -and $client.Connected) {
+            $client.EndConnect($iar)
+            return $true
+        }
+        return $false
+    } catch {
+        return $false
+    } finally {
+        if ($client) { $client.Dispose() }
+    }
+}
+
+function csshphone {
+    [CmdletBinding()]
+    param(
+        [Parameter(Position = 0)]
+        [string]$Target,
+
+        [switch]$TunnelOnly,
+
+        [switch]$SetupVault,
+
+        [switch]$Phone,
+
+        [switch]$NoMetro,
+
+        [int]$MetroPort = 8081,
+
+        [switch]$List,
+
+        [Parameter(ValueFromRemainingArguments = $true)]
+        [string[]]$ExtraArgs
+    )
+    if ($List -or (-not $Target)) {
+        cssh -List
+        return
+    }
+    cssh -Target $Target -ForcePhone -Phone:$Phone -NoMetro:$NoMetro -TunnelOnly:$TunnelOnly -SetupVault:$SetupVault -MetroPort $MetroPort @ExtraArgs
+}
+
+function cssh {
+    [CmdletBinding()]
+    param(
+        [Parameter(Position = 0)]
+        [string]$Target,
+
+        [switch]$List,
+
+        [switch]$NoPhone,
+
+        [switch]$NoMetro,
+
+        [switch]$ForcePhone,
+
+        [switch]$Phone,
+
+        [switch]$TunnelOnly,
+
+        [switch]$SetupVault,
+
+        [int]$MetroPort = 8081,
+
+        [Parameter(ValueFromRemainingArguments = $true)]
+        [string[]]$ExtraArgs
+    )
+
+    if ($List -or (-not $Target)) {
+        Get-CloudShellAlias
+        return
+    }
+
+    $map = Get-CloudShellStorage
+    $lookupKey = $Target.Trim().ToLower()
+    $cleanKey = $lookupKey -replace '^(c?ssh)', ''
+    if (-not $cleanKey) { $cleanKey = $lookupKey }
+
+    # Determine target email account
+    $account = ""
+    if ($map.ContainsKey($cleanKey)) {
+        $entry = $map[$cleanKey]
+        if ($entry -is [hashtable] -and $entry.ContainsKey("email")) {
+            $account = $entry["email"]
+        } elseif ($entry.email) {
+            $account = $entry.email
+        } else {
+            $account = [string]$entry
+        }
+    } elseif ($map.ContainsKey($lookupKey)) {
+        $entry = $map[$lookupKey]
+        if ($entry -is [hashtable] -and $entry.ContainsKey("email")) {
+            $account = $entry["email"]
+        } elseif ($entry.email) {
+            $account = $entry.email
+        } else {
+            $account = [string]$entry
+        }
+    } elseif ($Target -like "*@*") {
+        $account = $Target.Trim()
+    } else {
+        Write-Warning "Unknown alias: [$Target]"
+        Get-CloudShellAlias
+        Write-Host "To link this instance, double-click Link-CloudShell.bat or run Add-CloudShellAlias." -ForegroundColor Yellow
+        return
+    }
+
+    # Pre-Flight Auth Verification
+    $loggedAccounts = @(& gcloud auth list --format="value(account)" 2>$null)
+    if ($loggedAccounts -notcontains $account) {
+        Write-Host "==> Account [$account] needs OAuth authorization." -ForegroundColor Yellow
+        Write-Host "==> Opening Google login in your browser. Please approve in browser..." -ForegroundColor Cyan
+        & gcloud auth login $account
+    }
+
+    # Optional 1-command remote Cloud Shell vault bootstrap/update
+    if ($SetupVault) {
+        $script:LastVaultProvisionOk = $false
+        Write-Host "==> Provisioning cloud-shell-vault & cloud-android-deploy on [$account]..." -ForegroundColor Cyan
+        $vaultPayload = (@'
+set -euo pipefail
+export GIT_TERMINAL_PROMPT=0
+VAULT_DIR="$HOME/cloud-shell-vault"
+VAULT_URL="https://github.com/meabhisheksoni/cloud-shell-vault.git"
+if [ -d "$VAULT_DIR/.git" ]; then
+  git -C "$VAULT_DIR" remote set-url origin "$VAULT_URL" 2>/dev/null || true
+  git -C "$VAULT_DIR" fetch origin main
+  if git -C "$VAULT_DIR" merge-base --is-ancestor HEAD origin/main 2>/dev/null; then
+    git -C "$VAULT_DIR" merge --ff-only origin/main
+  elif [ -z "$(git -C "$VAULT_DIR" status --porcelain --untracked-files=no)" ]; then
+    echo "Re-syncing rewritten public cloud-shell-vault history..."
+    git -C "$VAULT_DIR" checkout -B main origin/main
+  else
+    echo "ERROR: Local modifications in $VAULT_DIR block automatic history sync. Commit or move them, then re-run -SetupVault."
+    exit 1
+  fi
+else
+  if ! git clone "$VAULT_URL" "$VAULT_DIR"; then
+    if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
+      gh repo clone meabhisheksoni/cloud-shell-vault "$VAULT_DIR"
+    else
+      echo "ERROR: Could not clone $VAULT_URL. Check network connectivity or run 'gh auth login'."
+      exit 1
+    fi
+  fi
+fi
+bash "$VAULT_DIR/setup.sh"
+'@) -replace "`r", ""
+        $vaultB64 = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($vaultPayload))
+        & gcloud cloud-shell ssh --authorize-session --account="$account" --command="echo $vaultB64 | base64 -d | bash"
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "Vault provisioning exited with code $LASTEXITCODE."
+        } else {
+            $script:LastVaultProvisionOk = $true
+        }
+        return
+    }
+
+    if ($Phone) {
+        Start-PhoneReceiver -Background
+    }
+
+    $gcloudArgs = @(
+        "--authorize-session",
+        "--account=$account",
+        "--ssh-flag=-o", "--ssh-flag=ServerAliveInterval=15",
+        "--ssh-flag=-o", "--ssh-flag=ServerAliveCountMax=4",
+        "--ssh-flag=-o", "--ssh-flag=TCPKeepAlive=yes",
+        "--ssh-flag=-o", "--ssh-flag=UserKnownHostsFile=/dev/null"
+    )
+
+    if (-not (Test-LocalTcpPortInUse -Port 9222)) {
+        $gcloudArgs += @("--ssh-flag=-L", "--ssh-flag=127.0.0.1:9222:127.0.0.1:9222")
+    }
+
+    # Always arm ADB (:5037), Metro (:8081), and pc-install (:18999) when adb exists unless -NoPhone,
+    # so plugging a USB debugging phone before or after starting cssh works immediately.
+    if (-not $NoPhone) {
+        $gcloudArgs += @("--ssh-flag=-R", "--ssh-flag=127.0.0.1:18999:127.0.0.1:18999")
+        $adbExe = Find-AdbExecutable
+        if ($adbExe) {
+            & $adbExe start-server 2>$null | Out-Null
+            $adbDevices = @(& $adbExe devices 2>$null | Where-Object { $_ -match '^\S+\s+device\b' })
+            $gcloudArgs += @("--ssh-flag=-R", "--ssh-flag=127.0.0.1:5037:127.0.0.1:5037")
+
+            $metroLabel = "Metro off (-NoMetro)"
+            $localMetroPort = $null
+            if (-not $NoMetro) {
+                for ($p = $MetroPort; $p -le ($MetroPort + 9); $p++) {
+                    if (-not (Test-LocalTcpPortInUse -Port $p)) {
+                        $localMetroPort = $p
+                        break
+                    }
+                }
+                if ($localMetroPort) {
+                    $gcloudArgs += @("--ssh-flag=-L", "--ssh-flag=127.0.0.1:${localMetroPort}:127.0.0.1:${MetroPort}")
+                    if ($localMetroPort -eq $MetroPort) {
+                        $metroLabel = "Metro :$MetroPort"
+                    } else {
+                        $metroLabel = "Metro PC:${localMetroPort}->CS:${MetroPort}"
+                    }
+                    if (($adbDevices.Count -gt 0) -and (-not ($ExtraArgs -contains '--dry-run'))) {
+                        foreach ($line in $adbDevices) {
+                            $serial = ($line -split '\s+')[0]
+                            if ($serial) {
+                                & $adbExe -s $serial reverse "tcp:${MetroPort}" "tcp:${localMetroPort}" 2>$null | Out-Null
+                            }
+                        }
+                    }
+                } else {
+                    $metroLabel = "skipped -L :${MetroPort}..$($MetroPort + 9) (all busy)"
+                }
+            }
+
+            if ($adbDevices.Count -gt 0) {
+                $serials = ($adbDevices | ForEach-Object { ($_ -split '\s+')[0] }) -join ', '
+                Write-Host "[Phone Bridge] ADB :5037 + $metroLabel + Receiver :18999 ready ($serials)." -ForegroundColor Green
+            } else {
+                $lateNote = if ($localMetroPort -and ($localMetroPort -ne $MetroPort)) { "; after plugging phone run: adb reverse tcp:$MetroPort tcp:$localMetroPort" } else { "" }
+                Write-Host "[Phone Bridge] ADB :5037 + $metroLabel + Receiver :18999 armed (plug USB phone anytime${lateNote})." -ForegroundColor Green
+            }
+        } elseif ($ForcePhone -or $Phone) {
+            Write-Warning "adb.exe not found on this Windows PC. Install Google platform-tools first (see FRESH_CLOUD_SHELL_GUIDE.md)."
+        }
+    }
+
+    if ($TunnelOnly) {
+        $gcloudArgs += "--command=sleep 3600"
+        Write-Host "==> Starting background phone tunnel to Cloud Shell ($account) for 1 hour..." -ForegroundColor Cyan
+    } else {
+        Write-Host "==> Waking up & Connecting to Google Cloud Shell ($account)..." -ForegroundColor Cyan
+    }
+
+    if ($ExtraArgs) {
+        $gcloudArgs += $ExtraArgs
+    }
+
+    & gcloud cloud-shell ssh @gcloudArgs
+    $exitCode = $LASTEXITCODE
+
+    if ($exitCode -eq 0) {
+        Write-Host "==> Cloud Shell disconnected cleanly." -ForegroundColor Green
+        Write-Host "==> Google Cloud will automatically shut down the VM after 20m idle timeout to freeze weekly quota." -ForegroundColor Cyan
+    } else {
+        Write-Host "==> Connection closed (Exit code: $exitCode)." -ForegroundColor Red
+        Write-Host "==> If credentials expired, run: gcloud auth login $account" -ForegroundColor Yellow
+    }
+}
+
+# ------------------------------------------------------------------------------
+# 6b. Cloud Shell -> Local PC Phone APK Helpers (pc-receiver, pc-fetch, pc-sync-skill)
+# ------------------------------------------------------------------------------
+function Start-PhoneReceiver {
+    [CmdletBinding()]
+    param([switch]$Background)
+    $script = Join-Path $HOME ".gemini\config\skills\pc-install\scripts\pc-phone-receiver.ps1"
+    if (-not (Test-Path $script)) {
+        Write-Warning "Receiver script not found at $script"
+        return
+    }
+
+    if (Test-LocalTcpPortInUse -Port 18999) {
+        Write-Host "[OK] PC Phone APK Receiver is already listening on 127.0.0.1:18999" -ForegroundColor Green
+        return
+    }
+
+    if ($Background) {
+        $shellExe = if (Get-Command pwsh -ErrorAction SilentlyContinue) { "pwsh" } else { "powershell" }
+        Start-Process -FilePath $shellExe -ArgumentList "-NoExit", "-ExecutionPolicy", "Bypass", "-File", "`"$script`"" -WindowStyle Minimized
+        Write-Host "[OK] Started PC Phone APK Receiver in minimized window (127.0.0.1:18999)." -ForegroundColor Green
+    } else {
+        & $script
+    }
+}
+
+function pc-receiver {
+    [CmdletBinding()]
+    param([switch]$Background)
+    Start-PhoneReceiver -Background:$Background
+}
+
+function pc-fetch {
+    [CmdletBinding()]
+    param(
+        [Parameter(Position = 0)][string]$Repo = "",
+        [switch]$FromActions,
+        [string]$PkgName = ""
+    )
+    $script = Join-Path $HOME ".gemini\config\skills\pc-install\scripts\pc-fetch-install.ps1"
+    if (-not (Test-Path $script)) {
+        Write-Warning "Optional pc-install script not found at $script"
+        return
+    }
+    & $script -Repo $Repo -FromActions:$FromActions -PkgName $PkgName
+}
+
+function pc-sync-skill {
+    [CmdletBinding()]
+    param(
+        [Parameter(Position = 0)][string]$Target = "",
+        [switch]$InstallAgyCli
+    )
+    if (-not $Target) {
+        $map = Get-CloudShellStorage
+        $Target = $map.Keys | Sort-Object | Select-Object -First 1
+        if (-not $Target) {
+            Write-Warning "No saved Cloud Shell aliases found. Run Link-CloudShell.bat or Add-CloudShellAlias -Alias work -Email you@example.com first."
+            return
+        }
+    }
+    $script = Join-Path $HOME ".gemini\config\skills\pc-install\scripts\sync-skill-to-cloudshell.ps1"
+    if (-not (Test-Path $script)) {
+        Write-Warning "Optional pc-install script not found at $script"
+        return
+    }
+    & $script -Target $Target -InstallAgyCli:$InstallAgyCli
+}
+
+# ------------------------------------------------------------------------------
+# 7. Profile Auto-Installer (Install-CloudShellProfile)
+# ------------------------------------------------------------------------------
+function Install-CloudShellProfile {
+    [CmdletBinding()]
+    param()
+
+    Write-Host "==> Installing Google Cloud Shell Native SSH Engine into Windows Profiles..." -ForegroundColor Cyan
+
+    # 1. Enforce native OpenSSH & Bypass legacy PuTTY
+    try {
+        & gcloud config set ssh/putty_force_connect False 2>$null
+        Write-Host "  [+] PuTTY bypass enforced (ssh/putty_force_connect False)." -ForegroundColor Green
+    } catch {
+        Write-Warning "Could not set gcloud config. Ensure Google Cloud SDK is installed."
+    }
+
+    # 2. Client-side ~/.ssh/config keepalive
+    $sshDir = Join-Path $HOME ".ssh"
+    $sshConfigFile = Join-Path $sshDir "config"
+    if (-not (Test-Path $sshDir)) { New-Item -ItemType Directory -Path $sshDir -Force | Out-Null }
+
+    $sshKeepAliveBlock = "`n# Google Cloud Shell Keep-Alive Engine`nHost localhost 127.0.0.1`n    ServerAliveInterval 15`n    ServerAliveCountMax 4`n    TCPKeepAlive yes`n    StrictHostKeyChecking no`n    UserKnownHostsFile /dev/null`n"
+
+    $existingSshConfig = ""
+    if (Test-Path $sshConfigFile) {
+        $existingSshConfig = Get-Content -Path $sshConfigFile -Raw
+    }
+    if ($existingSshConfig -notmatch "Host localhost 127\.0\.0\.1") {
+        Add-Content -Path $sshConfigFile -Value $sshKeepAliveBlock -Encoding UTF8
+        Write-Host "  [+] Injected keep-alive configuration into ~/.ssh/config" -ForegroundColor Green
+    } else {
+        Write-Host "  [+] Keep-alive configuration already present in ~/.ssh/config" -ForegroundColor Green
+    }
+
+    # 3. Permanent storage directory for script
+    $permanentDir = Join-Path $HOME ".cloudshell"
+    if (-not (Test-Path $permanentDir)) { New-Item -ItemType Directory -Path $permanentDir -Force | Out-Null }
+    $permanentScript = Join-Path $permanentDir "cloudshell-ssh.ps1"
+
+    $currentScript = $PSCommandPath
+    if ($currentScript -and (Test-Path $currentScript)) {
+        Copy-Item -Path $currentScript -Destination $permanentScript -Force
+        Write-Host "  [+] Installed helper script to: $permanentScript" -ForegroundColor Green
+    }
+
+    # 4. Dual-Profile Injection (PS7 and Windows PowerShell 5.1)
+    $profiles = @(
+        (Join-Path ([Environment]::GetFolderPath('MyDocuments')) "PowerShell\Microsoft.PowerShell_profile.ps1"),
+        (Join-Path ([Environment]::GetFolderPath('MyDocuments')) "WindowsPowerShell\Microsoft.PowerShell_profile.ps1")
+    )
+
+    $profileInjection = "`n# ==============================================================================`n# Google Cloud Shell Native SSH Engine`n# ==============================================================================`nif (Test-Path `"$permanentScript`") {`n    . `"$permanentScript`"`n}`n"
+
+    foreach ($p in $profiles) {
+        $parentDir = Split-Path -Parent $p
+        if (-not (Test-Path $parentDir)) { New-Item -ItemType Directory -Path $parentDir -Force | Out-Null }
+
+        $content = ""
+        if (Test-Path $p) {
+            $content = Get-Content -Path $p -Raw
+        }
+        if ($content -notmatch "cloudshell-ssh\.ps1") {
+            Add-Content -Path $p -Value $profileInjection -Encoding UTF8
+            Write-Host "  [+] Injected launcher into profile: $p" -ForegroundColor Green
+        } else {
+            Write-Host "  [+] Profile already configured: $p" -ForegroundColor Green
+        }
+    }
+
+    # Register shortcuts immediately
+    Register-CloudShellDynamicShortcuts
+    Write-Host "==================================================================" -ForegroundColor Green
+    Write-Host "[OK] INSTALLATION COMPLETE! Google Cloud Shell SSH shortcuts are active." -ForegroundColor Green
+    Write-Host "==================================================================" -ForegroundColor Green
+    Get-CloudShellAlias
+}
+
+# ------------------------------------------------------------------------------
+# 8. Execution Mode Routing
+# ------------------------------------------------------------------------------
+# Always register dynamic functions when script is loaded/dot-sourced
+Register-CloudShellDynamicShortcuts
+
+if ($Install) {
+    Install-CloudShellProfile
+} elseif ($Interactive) {
+    Start-CloudShellInteractiveLinker
+} elseif ($List) {
+    Get-CloudShellAlias
+} elseif ($Connect) {
+    cssh $Connect
+}

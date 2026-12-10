@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "codebase-memory-mcp": {
+      "command": "node",
+      "args": [
+        "__USER_HOME__/.gemini/mcp-gateway/lazy-mcp-gateway.js",
+        "codebase-memory-mcp"
+      ],
+      "env": {
+        "LAZY_MCP_IDLE_TIMEOUT_MS": "300000"
+      }
+    }
+  }
+}

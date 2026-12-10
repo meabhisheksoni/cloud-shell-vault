@@ -1,0 +1,17 @@
+{
+  "reload-auth": {
+    "enabled": true,
+    "PreToolUse": [
+      {
+        "matcher": "reload_auth.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/.gemini/config/plugins/reload-auth/reload_auth.py\"",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

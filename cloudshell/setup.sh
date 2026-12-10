@@ -1,0 +1,375 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# Google Cloud Shell Vault - Autonomous 8-Layer Linux AI & Herdr Case 3 Setup
+# Deploys zero-bloat Cloud Shell policies, headless Herdr (`hc`), CBM (`CLI +
+# pgid-safe lazy-mcp-gateway.js`), agy-auth + /reload-auth, templates, skills,
+# and login-shell safe PATH/tmp redirections.
+# ==============================================================================
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TARGET_HOME="${HOME:-/home/$(whoami)}"
+PROJECT_TARGET=""
+SKIP_TOOLS=0
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --skip-tools) SKIP_TOOLS=1; shift ;;
+    *) PROJECT_TARGET="$1"; shift ;;
+  esac
+done
+
+TS="$(date +%Y%m%d-%H%M%S)"
+NVM_BIN="$(ls -d /usr/local/nvm/versions/node/v2*/bin 2>/dev/null | sort -V | tail -n 1 || true)"
+[ -n "$NVM_BIN" ] && export PATH="$NVM_BIN:$PATH"
+mkdir -p "$TARGET_HOME/.local/bin"
+export PATH="$TARGET_HOME/.local/bin:$PATH"
+export npm_config_cache="/tmp/npm-cache"
+CBM_UID="$(id -u 2>/dev/null || echo user)"
+export CBM_CACHE_DIR="/tmp/cbm-cache-$CBM_UID"
+export CBM_MEM_BUDGET_MB="512"
+mkdir -p "$CBM_CACHE_DIR" && chmod 700 "$CBM_CACHE_DIR" 2>/dev/null || true
+
+echo "=================================================================="
+echo " Deploying Google Cloud Shell Vault + Herdr Case 3 (Linux)"
+echo "=================================================================="
+
+# ------------------------------------------------------------------------------
+# [1/8] User Home Root & Global Rules (~/GEMINI.md & rules/build_policy.md)
+# ------------------------------------------------------------------------------
+echo "--> [1/8] Deploying ~/GEMINI.md and ~/.gemini/config/rules/build_policy.md..."
+if [ -f "$TARGET_HOME/GEMINI.md" ] && ! grep -q "HERDR-CASE3-CORE-RULES" "$TARGET_HOME/GEMINI.md" 2>/dev/null; then
+  cp "$TARGET_HOME/GEMINI.md" "$TARGET_HOME/GEMINI.md.bak-$TS"
+fi
+cp "$SCRIPT_DIR/GEMINI.md" "$TARGET_HOME/GEMINI.md"
+mkdir -p "$TARGET_HOME/.gemini/config/rules"
+cp "$SCRIPT_DIR/rules/GEMINI.md" "$TARGET_HOME/.gemini/config/rules/build_policy.md"
+
+# ------------------------------------------------------------------------------
+# [2/8] Install Missing Cloud Shell Linux Toolchain (hc, cbm, rg, jq, agy-auth)
+# ------------------------------------------------------------------------------
+if [ "$SKIP_TOOLS" -eq 0 ]; then
+  echo "--> [2/8] Checking & installing Linux Case 3 binaries (hc, cbm, rg, jq, agy-auth)..."
+
+  # Preserve existing mcp_config before third-party installers run
+  for mc in "$TARGET_HOME/.gemini/config/mcp_config.json" "$TARGET_HOME/.gemini/antigravity/mcp_config.json"; do
+    if [ -f "$mc" ]; then
+      cp "$mc" "${mc}.bak-pre-setup-$TS"
+    fi
+  done
+
+  if ! command -v hc >/dev/null 2>&1; then
+    echo "    Installing herdr-core (hc)..."
+    HC_INSTALL_DIR="$TARGET_HOME/.local/bin" curl -fsSL https://releases.herdr.dev/core/install.sh | sh
+  fi
+
+  if ! command -v rg >/dev/null 2>&1; then
+    echo "    Installing ripgrep (rg)..."
+    if command -v apt-get >/dev/null 2>&1; then
+      sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep || true
+    fi
+  fi
+
+  if ! command -v jq >/dev/null 2>&1; then
+    echo "    Installing jq..."
+    if command -v apt-get >/dev/null 2>&1; then
+      sudo apt-get update -qq && sudo apt-get install -y -qq jq || true
+    fi
+  fi
+
+  if ! command -v agy >/dev/null 2>&1; then
+    echo "    Installing Antigravity CLI (agy)..."
+    curl -fsSL https://antigravity.google/cli/install.sh | bash || true
+  fi
+
+  if ! command -v agy-auth >/dev/null 2>&1 && command -v npm >/dev/null 2>&1; then
+    echo "    Installing @fikrilal/agy-auth..."
+    NODE_BIN_DIR="$(dirname "$(command -v node)")"
+    if [ -w "$NODE_BIN_DIR" ]; then
+      npm install -g --no-audit --no-fund @fikrilal/agy-auth || true
+    else
+      npm_config_prefix="$TARGET_HOME/.local" npm install -g --no-audit --no-fund @fikrilal/agy-auth || true
+    fi
+  fi
+
+  if ! command -v codebase-memory-mcp >/dev/null 2>&1; then
+    HOME_FREE_MB="$(df -m "$TARGET_HOME" 2>/dev/null | awk 'NR==2 {print $4}' || echo 2000)"
+    echo "    Installing codebase-memory-mcp (free /home=${HOME_FREE_MB}MB)..."
+    if [ "$HOME_FREE_MB" -ge 900 ]; then
+      curl -fsSL https://raw.githubusercontent.com/DeusData/codebase-memory-mcp/main/install.sh | bash || true
+    else
+      echo "    WARN: /home free < 900MB; installing CBM into /tmp/cbm-bin with wrapper in ~/.local/bin..."
+      mkdir -p /tmp/cbm-bin
+      HOME_BAK="$HOME"
+      TMP_INSTALL_HOME="/tmp/cbm-install-home"
+      mkdir -p "$TMP_INSTALL_HOME/.local/bin"
+      HOME="$TMP_INSTALL_HOME" bash -c 'curl -fsSL https://raw.githubusercontent.com/DeusData/codebase-memory-mcp/main/install.sh | bash' || true
+      CBM_FOUND="$(find "$TMP_INSTALL_HOME" -type f -name codebase-memory-mcp | head -n 1 || true)"
+      if [ -n "$CBM_FOUND" ]; then
+        mv "$CBM_FOUND" /tmp/cbm-bin/codebase-memory-mcp
+        chmod +x /tmp/cbm-bin/codebase-memory-mcp
+        ln -sfn /tmp/cbm-bin/codebase-memory-mcp "$TARGET_HOME/.local/bin/codebase-memory-mcp"
+      fi
+      export HOME="$HOME_BAK"
+      rm -rf "$TMP_INSTALL_HOME"
+    fi
+  fi
+
+  # Restore pre-setup mcp_config snapshots before Layer 6 merges cleanly
+  for mc in "$TARGET_HOME/.gemini/config/mcp_config.json" "$TARGET_HOME/.gemini/antigravity/mcp_config.json"; do
+    if [ -f "${mc}.bak-pre-setup-$TS" ]; then
+      mv -f "${mc}.bak-pre-setup-$TS" "$mc"
+    fi
+  done
+else
+  echo "--> [2/8] Skipping external binary downloads (--skip-tools)."
+fi
+
+# ------------------------------------------------------------------------------
+# [3/8] Deploy Herdr Worker/Planner Templates (~/.config/herdr-core/templates/)
+# ------------------------------------------------------------------------------
+echo "--> [3/8] Deploying Herdr worker/planner templates..."
+mkdir -p "$TARGET_HOME/.config/herdr-core/templates"
+cp "$SCRIPT_DIR/herdr/templates/"*.md "$TARGET_HOME/.config/herdr-core/templates/"
+
+# ------------------------------------------------------------------------------
+# [4/8] Deploy Skills, CBM Agent Roles & Antigravity CLI Skills
+# ------------------------------------------------------------------------------
+echo "--> [4/8] Deploying skills, CBM agents, and CLI skills..."
+mkdir -p "$TARGET_HOME/.gemini/config/skills"
+for skill_dir in "$SCRIPT_DIR/skills/"*; do
+  [ -d "$skill_dir" ] || continue
+  sname="$(basename "$skill_dir")"
+  mkdir -p "$TARGET_HOME/.gemini/config/skills/$sname"
+  cp -r "$skill_dir/." "$TARGET_HOME/.gemini/config/skills/$sname/"
+done
+find "$TARGET_HOME/.gemini/config/skills" -type f -name '*.sh' -exec chmod +x {} +
+
+mkdir -p "$TARGET_HOME/.agents/skills/codebase-memory"
+cp "$SCRIPT_DIR/skills/codebase-memory/SKILL.md" "$TARGET_HOME/.agents/skills/codebase-memory/SKILL.md"
+
+mkdir -p "$TARGET_HOME/.gemini/agents"
+cp "$SCRIPT_DIR/agents/"*.md "$TARGET_HOME/.gemini/agents/"
+
+mkdir -p "$TARGET_HOME/.gemini/antigravity-cli/skills"
+for cskill_dir in "$SCRIPT_DIR/antigravity-cli-skills/"*; do
+  [ -d "$cskill_dir" ] || continue
+  cname="$(basename "$cskill_dir")"
+  mkdir -p "$TARGET_HOME/.gemini/antigravity-cli/skills/$cname"
+  cp -r "$cskill_dir/." "$TARGET_HOME/.gemini/antigravity-cli/skills/$cname/"
+done
+
+# ------------------------------------------------------------------------------
+# [5/8] Deploy /reload-auth Plugin (~/.gemini/config/plugins/reload-auth/)
+# ------------------------------------------------------------------------------
+echo "--> [5/8] Deploying /reload-auth plugin..."
+mkdir -p "$TARGET_HOME/.gemini/config/plugins/reload-auth/commands"
+mkdir -p "$TARGET_HOME/.gemini/config/plugins/reload-auth/skills/reload-auth"
+cp -r "$SCRIPT_DIR/plugins/reload-auth/." "$TARGET_HOME/.gemini/config/plugins/reload-auth/"
+chmod +x "$TARGET_HOME/.gemini/config/plugins/reload-auth/reload_auth.py"
+
+CONFIG_JSON="$TARGET_HOME/.gemini/config/config.json"
+if [ -f "$CONFIG_JSON" ]; then
+  python3 -c "
+import json, sys
+p = sys.argv[1]
+try:
+    with open(p, 'r') as f: data = json.load(f)
+except Exception:
+    data = {}
+data.setdefault('plugins', {})['reload-auth'] = {'enabled': True}
+with open(p, 'w') as f: json.dump(data, f, indent=2)
+" "$CONFIG_JSON" 2>/dev/null || true
+fi
+
+# ------------------------------------------------------------------------------
+# [6/8] Deploy Linux Node Lazy MCP Gateway (CBM Only) & Safe Config Merge
+# ------------------------------------------------------------------------------
+echo "--> [6/8] Deploying Linux lazy-mcp-gateway.js (CBM only)..."
+GW_DEST="$TARGET_HOME/.gemini/mcp-gateway"
+mkdir -p "$GW_DEST/catalog"
+cp "$SCRIPT_DIR/mcp-gateway/lazy-mcp-gateway.js" "$GW_DEST/lazy-mcp-gateway.js"
+cp "$SCRIPT_DIR/mcp-gateway/catalog-generator.js" "$GW_DEST/catalog-generator.js"
+cp "$SCRIPT_DIR/mcp-gateway/test-gateway.sh" "$GW_DEST/test-gateway.sh"
+cp "$SCRIPT_DIR/mcp-gateway/servers.template.json" "$GW_DEST/servers.template.json"
+cp "$SCRIPT_DIR/mcp-gateway/mcp_config.template.json" "$GW_DEST/mcp_config.template.json"
+cp "$SCRIPT_DIR/mcp-gateway/catalog/codebase-memory-mcp.json" "$GW_DEST/catalog/codebase-memory-mcp.json"
+chmod +x "$GW_DEST/lazy-mcp-gateway.js" "$GW_DEST/test-gateway.sh"
+
+CBM_BIN="$(command -v codebase-memory-mcp || echo "$TARGET_HOME/.local/bin/codebase-memory-mcp")"
+export TARGET_HOME CBM_BIN SCRIPT_DIR GW_DEST TS
+python3 - <<'PY'
+import json, os, shutil
+from pathlib import Path
+
+home = Path(os.environ['TARGET_HOME'])
+gw_dest = Path(os.environ['GW_DEST'])
+kit_gw = Path(os.environ['SCRIPT_DIR']) / 'mcp-gateway'
+cbm_bin = os.environ['CBM_BIN']
+ts = os.environ['TS']
+
+servers_file = gw_dest / 'servers.json'
+tpl_servers = json.loads((kit_gw / 'servers.template.json').read_text(encoding='utf-8'))
+tpl_servers['codebase-memory-mcp']['command'] = cbm_bin
+cbm_cache_dir = os.environ['CBM_CACHE_DIR']
+Path(cbm_cache_dir).mkdir(parents=True, exist_ok=True)
+try:
+    os.chmod(cbm_cache_dir, 0o700)
+except Exception:
+    pass
+tpl_servers['codebase-memory-mcp'].setdefault('env', {})['CBM_CACHE_DIR'] = cbm_cache_dir
+existing_servers = {}
+if servers_file.exists():
+    shutil.copy2(servers_file, f"{servers_file}.bak-{ts}")
+    try:
+        existing_servers = json.loads(servers_file.read_text(encoding='utf-8'))
+    except Exception:
+        existing_servers = {}
+existing_servers['codebase-memory-mcp'] = tpl_servers['codebase-memory-mcp']
+servers_file.write_text(json.dumps(existing_servers, indent=2) + '\n', encoding='utf-8')
+
+tpl_mcp = json.loads((kit_gw / 'mcp_config.template.json').read_text(encoding='utf-8'))
+tpl_mcp['mcpServers']['codebase-memory-mcp']['args'][0] = f"{gw_dest.as_posix()}/lazy-mcp-gateway.js"
+targets = [home / '.gemini' / 'config' / 'mcp_config.json']
+ide_cfg = home / '.gemini' / 'antigravity' / 'mcp_config.json'
+if ide_cfg.exists():
+    targets.append(ide_cfg)
+
+for cfg_path in targets:
+    cfg_path.parent.mkdir(parents=True, exist_ok=True)
+    cfg = {'mcpServers': {}}
+    if cfg_path.exists():
+        shutil.copy2(cfg_path, f"{cfg_path}.bak-{ts}")
+        try:
+            cfg = json.loads(cfg_path.read_text())
+        except Exception:
+            cfg = {'mcpServers': {}}
+    servers = cfg.setdefault('mcpServers', {})
+    # Upgrade direct eager CBM entries to lazy gateway while leaving all other user servers untouched
+    cur_cbm = servers.get('codebase-memory-mcp')
+    if not cur_cbm or 'lazy-mcp-gateway' not in json.dumps(cur_cbm):
+        servers['codebase-memory-mcp'] = tpl_mcp['mcpServers']['codebase-memory-mcp']
+    cfg_path.write_text(json.dumps(cfg, indent=2) + '\n')
+PY
+
+SETTINGS_JSON="$TARGET_HOME/.gemini/settings.json"
+if [ -f "$SETTINGS_JSON" ] && grep -q '"codebase-memory-mcp"' "$SETTINGS_JSON" 2>/dev/null; then
+  echo "    WARN: ~/.gemini/settings.json contains codebase-memory-mcp; remove eager mcpServers there so lazy gateway handles discovery."
+fi
+
+# ------------------------------------------------------------------------------
+# [7/8] Login-Safe ~/.profile + ~/.bash_profile & ~/.bashrc Engine + agy-orch
+# ------------------------------------------------------------------------------
+echo "--> [7/8] Configuring ~/.profile, ~/.bash_profile, ~/.bashrc, and agy-orch..."
+ENV_BLOCK_START="# >>> CLOUD-SHELL-VAULT-ENV >>>"
+ENV_BLOCK_END="# <<< CLOUD-SHELL-VAULT-ENV <<<"
+
+python3 - <<'PY'
+import os, re
+from pathlib import Path
+
+home = Path(os.environ['TARGET_HOME'])
+env_block = r"""# >>> CLOUD-SHELL-VAULT-ENV >>>
+NVM_BIN="$(ls -d /usr/local/nvm/versions/node/v2*/bin 2>/dev/null | sort -V | tail -n 1 || true)"
+[ -n "$NVM_BIN" ] && export PATH="$NVM_BIN:$PATH"
+export PATH="$HOME/.local/bin:$PATH"
+export CARGO_TARGET_DIR="/tmp/cargo-target"
+export npm_config_cache="/tmp/npm-cache"
+export npm_config_tmp="/tmp"
+export YARN_CACHE_FOLDER="/tmp/yarn-cache"
+export PIP_NO_CACHE_DIR=1
+export PIP_CACHE_DIR="/tmp/pip-cache"
+export UV_CACHE_DIR="/tmp/uv-cache"
+export PYTHONDONTWRITEBYTECODE=1
+export GOCACHE="/tmp/go-build"
+export GOMODCACHE="/tmp/go-mod"
+export GRADLE_USER_HOME="/tmp/.gradle"
+export ANDROID_USER_HOME="/tmp/.android"
+export CBM_CACHE_DIR="/tmp/cbm-cache-$(id -u 2>/dev/null || echo user)"
+export CBM_MEM_BUDGET_MB="512"
+mkdir -p /tmp/cargo-target /tmp/npm-cache /tmp/pip-cache /tmp/go-build /tmp/go-mod /tmp/.gradle "$CBM_CACHE_DIR" 2>/dev/null || true
+chmod 700 "$CBM_CACHE_DIR" 2>/dev/null || true
+# <<< CLOUD-SHELL-VAULT-ENV <<<"""
+
+def upsert(path: Path, start: str, end: str, block: str):
+    if path.exists():
+        txt = path.read_text(encoding='utf-8', errors='ignore')
+        pat = re.compile(re.escape(start) + r".*?" + re.escape(end) + r"\n?", re.S)
+        if pat.search(txt):
+            txt = pat.sub(block.rstrip() + "\n", txt)
+        else:
+            txt = txt.rstrip() + "\n\n" + block.rstrip() + "\n"
+    else:
+        txt = block.rstrip() + "\n"
+    path.write_text(txt, encoding='utf-8')
+
+upsert(home / '.profile', '# >>> CLOUD-SHELL-VAULT-ENV >>>', '# <<< CLOUD-SHELL-VAULT-ENV <<<', env_block)
+
+# Ensure Debian/Ubuntu ~/.bash_profile or ~/.bash_login sources ~/.profile when present
+for bp_name in ('.bash_profile', '.bash_login'):
+    bp = home / bp_name
+    if bp.exists():
+        btxt = bp.read_text(encoding='utf-8', errors='ignore')
+        if '.profile' not in btxt:
+            bp.write_text(btxt.rstrip() + '\n\n# Added by cloud-shell-vault so hc login shells keep NVM and CBM exports\n[ -f "$HOME/.profile" ] && . "$HOME/.profile"\n', encoding='utf-8')
+
+rc_block = r"""# >>> CLOUD-SHELL-VAULT-SHELL >>>
+[ -f "$HOME/.profile" ] && . "$HOME/.profile"
+alias diskprobe="$HOME/.gemini/config/skills/zero-bloat-cloud/scripts/disk_probe.sh"
+alias resprobe="$HOME/.gemini/config/skills/zero-bloat-cloud/scripts/resource_probe.sh"
+alias diskpurge="$HOME/.gemini/config/skills/zero-bloat-cloud/scripts/emergency_purge.sh"
+alias cs-doctor="bash $HOME/cloud-shell-vault/cloudshell/doctor.sh"
+
+# Launch main agy inside hc PTY so $HC_TERMINAL_ID is set for native worker callbacks
+agy-orch() {
+  if [ -n "${HC_TERMINAL_ID:-}" ]; then
+    agy "$@"
+  elif command -v hc >/dev/null 2>&1; then
+    hc run agy "$@"
+  else
+    agy "$@"
+  fi
+}
+
+# Google Cloud Shell Keep-Alive Engine (strictly OFF by default)
+workmode() {
+  if pgrep -f "cs-heartbeat" >/dev/null 2>&1; then
+    echo "Work Mode already active."
+    return 0
+  fi
+  echo "Work Mode Activated: terminal keep-alive every 25s (run workmode-off when finished)."
+  (exec -a cs-heartbeat bash -c '
+    while true; do
+      printf "\033]0;[Work Mode Active] %s\007" "$(date +%H:%M:%S)" > /dev/tty 2>/dev/null || true
+      sleep 25
+    done
+  ' &)
+}
+alias workmode-off='pkill -f cs-heartbeat 2>/dev/null && echo "Work Mode deactivated. VM will sleep after 20m idle."'
+alias workmode-status='pgrep -f "cs-heartbeat" >/dev/null 2>&1 && echo "Work Mode ACTIVE" || echo "Work Mode OFF"'
+# <<< CLOUD-SHELL-VAULT-SHELL <<<"""
+
+rc_path = home / '.bashrc'
+if rc_path.exists():
+    rc_txt = rc_path.read_text(encoding='utf-8', errors='ignore')
+    legacy_pat = re.compile(r"# ==============================================================================\n# 🛡️ 0\.01% Zero-Disk-Bloat Ephemeral Redirection Engine.*?alias workmode-status=.*?\n", re.S)
+    rc_txt = legacy_pat.sub("", rc_txt)
+    rc_path.write_text(rc_txt, encoding='utf-8')
+upsert(rc_path, '# >>> CLOUD-SHELL-VAULT-SHELL >>>', '# <<< CLOUD-SHELL-VAULT-SHELL <<<', rc_block)
+PY
+
+pkill -f cs-heartbeat 2>/dev/null || true
+
+# Optional Project Workspace Injection
+if [ -n "$PROJECT_TARGET" ] && [ -d "$PROJECT_TARGET" ]; then
+  echo "--> [Project] Injecting rules into $PROJECT_TARGET..."
+  cp "$SCRIPT_DIR/GEMINI.md" "$PROJECT_TARGET/GEMINI.md"
+  mkdir -p "$PROJECT_TARGET/.agents/rules"
+  cp "$SCRIPT_DIR/rules/GEMINI.md" "$PROJECT_TARGET/.agents/rules/build_policy.md"
+fi
+
+# ------------------------------------------------------------------------------
+# [8/8] Parity Doctor & Live Resource Probe
+# ------------------------------------------------------------------------------
+echo "--> [8/8] Running Cloud Shell Parity Doctor..."
+bash "$SCRIPT_DIR/doctor.sh" --non-strict || true

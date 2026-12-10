@@ -1,0 +1,114 @@
+# 🖥️ Google Cloud Shell to Local PC (Native SSH Setup Guide)
+
+This guide documents the native OpenSSH integration for connecting any Google Cloud Shell instance to your local Windows PC (PowerShell 7 & Windows PowerShell 5.1).
+
+---
+
+## 🎯 What This Solves
+
+Connecting to Google Cloud Shell traditionally suffered from:
+- Legacy PuTTY GUI popups.
+- Idle timeouts disconnecting sessions after 5 to 10 minutes.
+- Complex multi-account management when switching between multiple Google Cloud Shell instances.
+- Tedious field-by-field manual copying of connection parameters.
+
+This system provides:
+- **Zero PuTTY popups:** Native `ssh.exe` integration inside Windows Terminal.
+- **1-Click double-clickable setup:** Double-click `Link-CloudShell.bat` to launch an interactive setup console.
+- **Bulk multi-line paste:** Copy the full probe block from Cloud Shell and paste it all at once.
+- **Custom random shortcuts:** Name your shortcut anything (`csshdev1`, `csshpersonal`, `csshwork`, `csshclient`).
+- **Automated OAuth:** Opens browser authentication automatically on first connection and stores credentials permanently.
+- **Anti-Drop keep-alive:** Maintains active WebSocket tunnel with 15-second client keep-alive pings.
+- **Quota preservation:** Typing `exit` cleanly disconnects, allowing Google Cloud Shell to terminate after 20 minutes to freeze your 50-hour weekly quota.
+
+---
+
+## ⚡ The 2-Step Non-Tech Workflow (Double-Click Setup)
+
+### Step 1: Double-Click `Link-CloudShell.bat` on Your PC
+1. On your Windows PC, double-click **`Link-CloudShell.bat`** (on your Desktop, at repo root, or inside `local-pc/`).
+2. The linker window prints a 1-line command at the top. Run it inside any Google Cloud Shell terminal in your browser (or run `./cloudshell/probe.sh`):
+```bash
+printf 'Email Account: %s\nProject ID:    %s\nLinux User:    %s\nHostname:      %s\n' "$(gcloud config get-value account 2>/dev/null)" "$(gcloud config get-value project 2>/dev/null)" "$(whoami)" "$(hostname)"
+```
+**Select and copy the output block** (`Ctrl + C`), or paste it directly into the linker prompt and press **Enter** on an empty line.
+
+---
+
+### Step 2: Authenticate & Name Your Shortcut
+1. If probe details are already on your clipboard, confirm `Use these clipboard details? [Y/n]`.
+2. When prompted, type your chosen shortcut name (e.g. `dev1` or `work`, with or without `cssh`):
+   ```text
+   Enter shortcut name: dev1
+   ```
+3. The tool extracts the Email Account, Project ID, Linux User, and Hostname, saves them to `$HOME\.cloudshell-aliases.json`, opens `gcloud auth login` in your browser if needed, and optionally offers `csshdev1 -SetupVault` (`[y/N]`).
+4. **Setup done!** Open a new PowerShell window (or run `. $PROFILE`) to use your new `csshdev1` command.
+
+---
+
+### Step 3: Connect Anytime in 1 Command
+Open PowerShell or Windows Terminal and type your shortcut:
+```powershell
+csshdev1
+# or
+cssh dev1
+```
+On first launch, your browser will open once for Google OAuth approval. Approve it, and your session attaches directly into the Cloud Shell terminal.
+
+---
+
+## 🛠️ Shortcut Management Commands
+
+| Action | PowerShell Command |
+| :--- | :--- |
+| **Double-click linker** | Double-click `Link-CloudShell.bat` |
+| **List all shortcuts** | `cssh -List` or `Get-CloudShellAlias` |
+| **Add shortcut interactively** | `Add-CloudShellAlias` (launches interactive paste wizard) |
+| **Add shortcut via CLI** | `Add-CloudShellAlias -Alias dev1 -Email user@example.com` |
+| **Remove a shortcut** | `Remove-CloudShellAlias -Alias dev1` |
+| **Connect via shortcut** | `csshdev1` or `cssh dev1` *(auto-bridges USB phone ADB `:5037` + Metro `:8081` with `8082..8090` fallback)* |
+| **Kotlin / non-Metro tab** | `cssh dev1 -NoMetro` *(keeps `:5037` ADB bridge while leaving `:8081` free for RN sessions)* |
+| **Force phone bridge** | `csshphonedev1` or `csshphone dev1` *(`-TunnelOnly` for browser Cloud Shell)* |
+| **Skip phone ports** | `cssh dev1 -NoPhone` |
+| **Provision vault remotely** | `cssh dev1 -SetupVault` *(installs `cloud-shell-vault` + skills on that account)* |
+| **Direct email connect** | `cssh user@example.com` |
+
+---
+
+## 📁 Where Aliases are Stored
+
+All shortcuts and metadata are persisted in:
+```text
+C:\Users\<YourUsername>\.cloudshell-aliases.json
+```
+
+Format:
+```json
+{
+  "aliases": {
+    "work": {
+      "email": "work@example.com",
+      "projectId": "",
+      "linuxUser": "",
+      "hostname": ""
+    },
+    "dev1": {
+      "email": "dev1@example.com",
+      "projectId": "proj-cloud-dev1",
+      "linuxUser": "user_dev1",
+      "hostname": "cs-instance-dev1",
+      "addedAt": "2026-10-30 05:06:43"
+    }
+  }
+}
+```
+
+---
+
+## ⏱️ Disconnect & Freezing Weekly Quota
+
+- Google Cloud Shell includes a **50-hour weekly quota**.
+- To disconnect cleanly, type `exit` in the terminal.
+- Disconnecting closes the local tunnel.
+- Google's backend detects idle state and terminates the VM after 20 minutes, freezing quota usage.
+- All persistent storage in `$HOME` (up to 5 GB) remains intact across sessions.
