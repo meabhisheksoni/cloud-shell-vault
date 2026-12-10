@@ -20,9 +20,11 @@ while [ $# -gt 0 ]; do
 done
 
 TS="$(date +%Y%m%d-%H%M%S)"
+umask 0022
 NVM_BIN="$(ls -d /usr/local/nvm/versions/node/v2*/bin 2>/dev/null | sort -V | tail -n 1 || true)"
 [ -n "$NVM_BIN" ] && export PATH="$NVM_BIN:$PATH"
 mkdir -p "$TARGET_HOME/.local/bin"
+chmod 755 "$TARGET_HOME/.local" "$TARGET_HOME/.local/bin" 2>/dev/null || true
 export PATH="$TARGET_HOME/.local/bin:$PATH"
 export npm_config_cache="/tmp/npm-cache"
 CBM_UID="$(id -u 2>/dev/null || echo user)"
@@ -60,21 +62,16 @@ if [ "$SKIP_TOOLS" -eq 0 ]; then
 
   if ! command -v hc >/dev/null 2>&1; then
     echo "    Installing herdr-core (hc)..."
-    HC_INSTALL_DIR="$TARGET_HOME/.local/bin" curl -fsSL https://releases.herdr.dev/core/install.sh | sh
+    HC_INSTALL_DIR="$TARGET_HOME/.local/bin" curl -fsSL https://releases.herdr.dev/core/install.sh | sh || \
+      HC_INSTALL_DIR="$TARGET_HOME/.local/bin" curl -fsSL https://herdr.dev/install.sh | sh || true
   fi
 
-  if ! command -v rg >/dev/null 2>&1; then
-    echo "    Installing ripgrep (rg)..."
-    if command -v apt-get >/dev/null 2>&1; then
-      sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep || true
-    fi
-  fi
-
-  if ! command -v jq >/dev/null 2>&1; then
-    echo "    Installing jq..."
-    if command -v apt-get >/dev/null 2>&1; then
-      sudo apt-get update -qq && sudo apt-get install -y -qq jq || true
-    fi
+  APT_PKGS=""
+  command -v rg >/dev/null 2>&1 || APT_PKGS="$APT_PKGS ripgrep"
+  command -v jq >/dev/null 2>&1 || APT_PKGS="$APT_PKGS jq"
+  if [ -n "$APT_PKGS" ] && command -v apt-get >/dev/null 2>&1; then
+    echo "    Installing packages:$APT_PKGS..."
+    sudo sh -c "apt-get update -qq && apt-get install -y -qq$APT_PKGS" || true
   fi
 
   if ! command -v agy >/dev/null 2>&1; then
@@ -103,6 +100,7 @@ if [ "$SKIP_TOOLS" -eq 0 ]; then
       HOME_BAK="$HOME"
       TMP_INSTALL_HOME="/tmp/cbm-install-home"
       mkdir -p "$TMP_INSTALL_HOME/.local/bin"
+      chmod 755 /tmp/cbm-bin "$TMP_INSTALL_HOME/.local" "$TMP_INSTALL_HOME/.local/bin" 2>/dev/null || true
       HOME="$TMP_INSTALL_HOME" bash -c 'curl -fsSL https://raw.githubusercontent.com/DeusData/codebase-memory-mcp/main/install.sh | bash' || true
       CBM_FOUND="$(find "$TMP_INSTALL_HOME" -type f -name codebase-memory-mcp | head -n 1 || true)"
       if [ -n "$CBM_FOUND" ]; then
@@ -372,4 +370,4 @@ fi
 # [8/8] Parity Doctor & Live Resource Probe
 # ------------------------------------------------------------------------------
 echo "--> [8/8] Running Cloud Shell Parity Doctor..."
-bash "$SCRIPT_DIR/doctor.sh" --non-strict || true
+bash "$SCRIPT_DIR/doctor.sh"

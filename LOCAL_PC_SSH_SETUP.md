@@ -41,7 +41,7 @@ printf 'Email Account: %s\nProject ID:    %s\nLinux User:    %s\nHostname:      
    ```text
    Enter shortcut name: dev1
    ```
-3. The tool extracts the Email Account, Project ID, Linux User, and Hostname, saves them to `$HOME\.cloudshell-aliases.json`, opens `gcloud auth login` in your browser if needed, and optionally offers `csshdev1 -SetupVault` (`[y/N]`).
+3. The tool extracts the Email Account, Project ID, Linux User, and Hostname, saves them to `$HOME\.cloudshell-aliases.json`, opens `gcloud auth login` in your browser if needed, and optionally offers `csshdev1 -SetupVault` (`[Y/n]`).
 4. **Setup done!** Open a new PowerShell window (or run `. $PROFILE`) to use your new `csshdev1` command.
 
 ---

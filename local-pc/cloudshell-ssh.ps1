@@ -272,8 +272,8 @@ function Start-CloudShellInteractiveLinker {
 
     Write-Host ""
     $script:LastVaultProvisionOk = $true
-    $vaultChoice = Read-Host "Bootstrap cloud-shell-vault (Herdr + CBM + skills) inside [$funcName] now? [y/N]"
-    if ($vaultChoice -and ($vaultChoice.Trim().ToLower() -eq 'y')) {
+    $vaultChoice = Read-Host "Bootstrap cloud-shell-vault (Herdr + CBM + skills) inside [$funcName] now? [Y/n]"
+    if (-not $vaultChoice -or ($vaultChoice.Trim().ToLower() -eq 'y')) {
         cssh -Target $shortcut -SetupVault
     } else {
         Write-Host "  (Optional later: $funcName -SetupVault)" -ForegroundColor DarkGray
