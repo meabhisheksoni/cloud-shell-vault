@@ -19,7 +19,7 @@ cloud-shell-vault/
 │   ├── herdr/                             # `templates/` (`agy-worker/planner`) + `herdr-spinner.py` (`$spin` daemon)
 │   ├── agents/                            # `codebase-memory` subagent definitions
 │   ├── mcp-gateway/                       # Linux `-pgid`-safe Node `lazy-mcp-gateway.js` (CBM only) + smoke test
-│   ├── skills/                            # Zero-bloat, Android deploy, Herdr Case 3, CBM, Potato/Karpathy/Audit skills
+│   ├── skills/                            # Zero-bloat, Android, Herdr Case 3, CBM, 3D motion, web-craft, UI, Stitch & GCP skills
 │   │   ├── herdr-orchestrator/            # Visual Cloud Shell `herdr` 0.9.5 tabs + `hc` fallback orchestration
 │   │   ├── codebase-memory/               # CBM structural graph lookup guide (`CBM_CACHE_DIR=/tmp/cbm-cache`)
 │   │   ├── zero-bloat-cloud/              # Ephemeral /tmp build cache redirection & `resource_probe.sh`

@@ -218,7 +218,7 @@ for skill_dir in "$SCRIPT_DIR/skills/"*; do
   mkdir -p "$TARGET_HOME/.gemini/config/skills/$sname"
   cp -r "$skill_dir/." "$TARGET_HOME/.gemini/config/skills/$sname/"
 done
-find "$TARGET_HOME/.gemini/config/skills" -type f -name '*.sh' -exec chmod +x {} +
+find "$TARGET_HOME/.gemini/config/skills" -type f \( -name '*.sh' -o -name '*.mjs' -o -name '*.py' \) -exec chmod +x {} +
 
 mkdir -p "$TARGET_HOME/.agents/skills/codebase-memory"
 cp "$SCRIPT_DIR/skills/codebase-memory/SKILL.md" "$TARGET_HOME/.agents/skills/codebase-memory/SKILL.md"
