@@ -16,6 +16,8 @@ description: >-
 Use native Linux `herdr` (`0.9.5+`), `git`, `rg`, `jq`, `codebase-memory-mcp`, `~/.gemini/config/skills/cloud-android-deploy/scripts/cloud_verify.sh`, and `deploy_phone.sh` (`falling back to hc only when no herdr server is active`).
 Never launch bare `herdr` from inside an agent tool call (`opens interactive TUI and hangs`) and never look for desktop `herdr-app` GUI windows or `treehouse` inside Cloud Shell.
 
+> **CRITICAL SANDBOX IPC RULE:** On Linux Cloud Shell, Antigravity's command sandbox blocks Unix socket connections to `~/.config/herdr/herdr.sock` outside the repo, AND `herdr status` still exits `0` while printing `status: not running`. ALWAYS verify running state with `herdr status | grep -q "status: running"` (`NEVER exit code alone`). Whenever `HERDR_ENV=1` or `[ -S "$HOME/.config/herdr/herdr.sock" ]` and sandboxed `herdr` prints `not running`, IMMEDIATELY re-run with `BypassSandbox: true`, and keep `BypassSandbox: true` for all `herdr` socket commands (`status`, `workspace`, `tab`, `agent`, `pane`) — **NEVER** fall back to `hc` while `HERDR_ENV=1` or `herdr.sock` exists!
+
 ---
 
 ## 0. Progressive Decision Gate (Before Opening Any Terminal)
@@ -33,16 +35,17 @@ Never launch bare `herdr` from inside an agent tool call (`opens interactive TUI
 ## 1. Pre-Flight, Runtime Detection & Zero-Double-Read Partitioning
 
 1. **Detect Active Visual Runtime (`herdr` 0.9.5 Option A vs Headless `hc` Fallback):**
-   - **Preferred Visual Mode (`herdr` TUI):** Verify inside Turn 1:
-     - Either `test "${HERDR_ENV:-}" = 1 && herdr status >/dev/null 2>&1` succeeds directly, **OR** (if started from a sibling shell while `herdr` is open) `[ -S "$HOME/.config/herdr/herdr.sock" ]` answers `HERDR_ENV=1 HERDR_SOCKET_PATH="$HOME/.config/herdr/herdr.sock" herdr status >/dev/null 2>&1`.
-     - If active, set `ORCH_BACKEND=herdr`. Capture target workspace `WS_ID="${HERDR_WORKSPACE_ID:-}"` (if empty, read first workspace from `herdr workspace list | jq -r '.result.workspaces[0].workspace_id // .workspaces[0].workspace_id // empty'`). All workers launch as **Option A tabs inside `$WS_ID`**, so they immediately show up in **top-left `spaces` -> tabs -> bottom-left `agents` sidebar**.
-   - **Headless Fallback Mode (`hc`):** ONLY when `herdr status` is unavailable, set `ORCH_BACKEND=hc` and use `hc ls --json` / `hc run --bg` with `agy-worker` / `agy-planner` templates (`reminding user of hc ls / hc read / hc attach`).
+   - **Preferred Visual Mode (`herdr` TUI):** Verify inside Turn 1 (`using BypassSandbox: true if sandbox denies ~/.config/herdr/herdr.sock`):
+     - Check `( [ "${HERDR_ENV:-}" = 1 ] || [ -S "$HOME/.config/herdr/herdr.sock" ] )` and verify `HERDR_ENV=1 HERDR_SOCKET_PATH="${HERDR_SOCKET_PATH:-$HOME/.config/herdr/herdr.sock}" herdr status 2>/dev/null | grep -q "status: running"`.
+     - **Hard Guard:** If `HERDR_ENV=1` is set OR `~/.config/herdr/herdr.sock` exists on disk, NEVER silently skip to `hc` without testing `herdr status` with `BypassSandbox: true`.
+     - If active, set `ORCH_BACKEND=herdr` (`and run all herdr tab/agent/pane/workspace calls with BypassSandbox: true`). Capture target workspace `WS_ID="${HERDR_WORKSPACE_ID:-}"` (if empty, read first workspace from `herdr workspace list | jq -r '.result.workspaces[0].workspace_id // .workspaces[0].workspace_id // empty'`). All workers launch as **Option A tabs inside `$WS_ID`**, so they immediately show up in **top-left `spaces` -> tabs -> bottom-left `agents` sidebar**.
+   - **Headless Fallback Mode (`hc`):** ONLY when `herdr status | grep -q "status: running"` is false even outside the sandbox (`no herdr server running`), set `ORCH_BACKEND=hc` and use `hc ls --json` / `hc run --bg` with `agy-worker` / `agy-planner` templates (`reminding user of hc ls / hc read / hc attach`).
 2. **Balanced Agent-Decided Sizing & Serial `cloud_verify.sh` Rule:**
    - Partition `2-10+` features evenly by complexity (`never overload one worker with 5 modules while another gets 1 tiny file`).
    - Parallel coding runs freely; heavy checks run **strictly `1` worktree at a time** after coding finishes via `cloud_verify.sh`. Keep `workmode` active if running multi-worker sprints so Cloud Shell's 20m idle timeout never stops the VM mid-flight (`run workmode-off afterwards`).
 3. **2-Step Parent-First CBM CLI + `rg -n` Fast Launch SLA (`~2.4s Recon`):**
    - **Turn 1 (`1` Batched Bash Command Only):** Run ONE batched command combining:
-     - Runtime probe: `herdr status && herdr workspace list && herdr agent list` (`or hc ls --json` if `hc` fallback)
+     - Runtime probe (`BypassSandbox: true` for `herdr` IPC): `herdr status | grep "status: running" && herdr workspace list && herdr agent list` (`or hc ls --json` only if `herdr server` genuinely is not running)
      - `bash ~/.gemini/config/skills/zero-bloat-cloud/scripts/resource_probe.sh --env`
      - `git -C "<repo>" branch --show-current` and `git -C "<repo>" status --short`
      - `git -C "<repo>" ls-files`
@@ -74,7 +77,7 @@ Never launch bare `herdr` from inside an agent tool call (`opens interactive TUI
 
 ## 3. Visual Tab Launch (`herdr` 0.9.5 Option A), Brief Prep & Readiness Gates
 
-1. **Canonical Visual Launcher (`herdr tab create` + `herdr agent start` + `herdr agent prompt`):**
+1. **Canonical Visual Launcher (`herdr tab create` + `herdr agent start` + `herdr agent prompt` — run `herdr` IPC commands with `BypassSandbox: true`):**
    - Copy `<repo>/.herdr-orch/{user-request.md,brief-<slug>.md,plan-<slug>.md,inputs/}` into `<worker-cwd>/.herdr-orch/` so every worker accesses everything locally inside its `--cwd`.
    - Record all spawned `<slug>:<tab_id>:<pane_id>:<agent_name>` entries in `<repo>/.herdr-orch/.tabs` (`cleaned up at close`).
    - Sanitize `<agent_name>` to match `^[a-z][a-z0-9_-]{0,31}$` and ensure uniqueness against `herdr agent list`.
@@ -115,7 +118,7 @@ Never launch bare `herdr` from inside an agent tool call (`opens interactive TUI
 
 1. **Zero-Polling Multi-Agent Wait (`herdr agent wait` + `wait -n`, `NEVER Poll in Sleep Loops`):**
    - **Strict Prohibition:** Never run `while sleep` loops checking `herdr agent list` or `hc ls`.
-   - Note `--timeout` in `herdr agent wait` is **milliseconds** (`180000` = `3` min). Wait across all active `herdr` workers in ONE background bash command without polling:
+   - Note `--timeout` in `herdr agent wait` is **milliseconds** (`180000` = `3` min). Wait across all active `herdr` workers in ONE background bash command (`with BypassSandbox: true`) without polling:
      ```bash
      for t in <agent_1> <agent_2> ...; do
        ( herdr agent wait "$t" --timeout 180000 >/dev/null 2>&1 && printf 'EVENT:%s\n' "$t" ) &
