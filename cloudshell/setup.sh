@@ -334,12 +334,18 @@ alias resprobe="$HOME/.gemini/config/skills/zero-bloat-cloud/scripts/resource_pr
 alias diskpurge="$HOME/.gemini/config/skills/zero-bloat-cloud/scripts/emergency_purge.sh"
 alias cs-doctor="bash $HOME/cloud-shell-vault/cloudshell/doctor.sh"
 
-# Launch main agy inside hc PTY so $HC_TERMINAL_ID is set for native worker callbacks
+# Launch main agy inside hc PTY and attach interactively so $HC_TERMINAL_ID stays live without detaching on prompts
 agy-orch() {
   if [ -n "${HC_TERMINAL_ID:-}" ]; then
     agy "$@"
   elif command -v hc >/dev/null 2>&1; then
-    hc run agy "$@"
+    _AGY_ORCH_SEQ=$(( ${_AGY_ORCH_SEQ:-0} + 1 ))
+    local name="orch-$$-${_AGY_ORCH_SEQ}"
+    if hc run --bg --name "$name" --cwd "$(pwd)" agy "$@"; then
+      hc attach "$name"
+    else
+      agy "$@"
+    fi
   else
     agy "$@"
   fi
