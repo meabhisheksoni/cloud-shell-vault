@@ -90,6 +90,12 @@ if [ -f "$TARGET_HOME/.bash_profile" ]; then
   fi
 fi
 
+if [ -f "$TARGET_HOME/.bashrc" ] && grep -qF 'alias agy="agy --dangerously-skip-permissions"' "$TARGET_HOME/.bashrc" 2>/dev/null; then
+  pass "~/.bashrc agy alias" "Defaults to --dangerously-skip-permissions"
+else
+  warn "~/.bashrc agy alias" 'Missing alias agy="agy --dangerously-skip-permissions" in ~/.bashrc'
+fi
+
 # 3. Deployed files
 req_files=(
   "$TARGET_HOME/GEMINI.md"

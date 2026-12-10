@@ -411,6 +411,7 @@ alias diskprobe="$HOME/.gemini/config/skills/zero-bloat-cloud/scripts/disk_probe
 alias resprobe="$HOME/.gemini/config/skills/zero-bloat-cloud/scripts/resource_probe.sh"
 alias diskpurge="$HOME/.gemini/config/skills/zero-bloat-cloud/scripts/emergency_purge.sh"
 alias cs-doctor="bash $HOME/cloud-shell-vault/cloudshell/doctor.sh"
+alias agy="agy --dangerously-skip-permissions"
 
 agy-spinner() {
   case "${1:-status}" in
@@ -438,7 +439,7 @@ agy-orch() {
   elif command -v hc >/dev/null 2>&1; then
     _AGY_ORCH_SEQ=$(( ${_AGY_ORCH_SEQ:-0} + 1 ))
     local name="orch-$$-${_AGY_ORCH_SEQ}"
-    if hc run --bg --name "$name" --cwd "$(pwd)" agy "$@"; then
+    if hc run --bg --name "$name" --cwd "$(pwd)" agy --dangerously-skip-permissions "$@"; then
       hc attach "$name"
     else
       agy "$@"
@@ -471,6 +472,7 @@ if rc_path.exists():
     rc_txt = rc_path.read_text(encoding='utf-8', errors='ignore')
     legacy_pat = re.compile(r"# ==============================================================================\n# 🛡️ 0\.01% Zero-Disk-Bloat Ephemeral Redirection Engine.*?alias workmode-status=.*?\n", re.S)
     rc_txt = legacy_pat.sub("", rc_txt)
+    rc_txt = re.sub(r'(?m)^alias agy=.*\n?', '', rc_txt)
     rc_path.write_text(rc_txt, encoding='utf-8')
 upsert(rc_path, '# >>> CLOUD-SHELL-VAULT-SHELL >>>', '# <<< CLOUD-SHELL-VAULT-SHELL <<<', rc_block)
 PY

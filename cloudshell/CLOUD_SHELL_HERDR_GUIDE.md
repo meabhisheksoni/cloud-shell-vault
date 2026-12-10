@@ -16,7 +16,7 @@ bash ~/cloud-shell-vault/cloudshell/doctor.sh --deep
 
 ## 2. Starting Main Agent (`herdr` + `agy` Recommended vs Headless `hc`)
 
-- **`herdr` TUI + `agy` (`Recommended`):** Run `herdr` in Cloud Shell (`or agy-orch`), then start `agy` inside its workspace pane (`HERDR_ENV=1`). Workers launched by `/herdr-orchestrator` open as **Option A tabs inside the active workspace** and appear live in the **top tab bar and bottom-left `agents` sidebar**.
+- **`herdr` TUI + `agy` (`Recommended`):** Run `herdr` in Cloud Shell (`or agy-orch`), then start `agy` inside its workspace pane (`HERDR_ENV=1`; `agy` is aliased permanently in `~/.bashrc` to include `--dangerously-skip-permissions`). Workers launched by `/herdr-orchestrator` open as **Option A tabs inside the active workspace** and appear live in the **top tab bar and bottom-left `agents` sidebar**.
 - **Headless `hc` Fallback (`HC_HEADLESS=1 agy-orch` or bare `agy` with no `herdr` server):** Launches background `hc` workers monitored via `hc ls`, `hc read`, and `hc attach`.
 
 ---
