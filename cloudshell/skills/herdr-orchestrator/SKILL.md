@@ -21,10 +21,10 @@ Never launch bare `herdr` from inside an agent tool call (`opens interactive TUI
 ## 0. Progressive Decision Gate (Before Opening Any Terminal)
 
 1. **Question vs Action Gate:** If the user is asking a diagnostic, feasibility, or status question (`"kya yeh kiya?"`, `"kaise kaam karega?"`, `"audit karo"`), **STOP and answer ONLY**. Make zero edits and launch zero terminals until explicit go-ahead.
-2. **Adaptive Dispatch Gate (`Uncapped When RAM Exists, Safe Track 0 Floor`):**
-   - Check live memory via `resource_probe.sh --env`: compute `MAX_SAFE=$(( (RES_MEM_AVAIL_MB - 1200) / 400 ))` (`each agy session takes ~354-400 MB RSS + ~35 MB lazy gateway`).
-   - **Track 0 Floor (`MAX_SAFE < 1`, e.g. `< 1600 MB` free RAM):** Skip parallel spawning cleanly and execute inside this single session so workers never hit Linux OOM `SIGKILL 137`.
-   - **Parallel Dispatch (`MAX_SAFE >= 1` and (`/herdr-orchestrator` invoked OR `2+` distinct features/UI variants)):** Spawn parallel worker tabs cleanly up to `MAX_SAFE` (`no artificial 2-3 cap`; `5-10+` workers run safely on `7.8 GB` RAM).
+2. **Adaptive Dispatch Gate (`Uncapped When RAM Exists, 800 MB Track 0 Floor`):**
+   - Check live memory via `resource_probe.sh --env`: compute `MAX_SAFE=$(( (RES_MEM_AVAIL_MB - 400) / 400 ))` (`reserving 400 MB OS headroom + ~354-400 MB per agy session`).
+   - **Track 0 Floor (`MAX_SAFE < 1`, e.g. `< 800 MB` free RAM):** Skip parallel spawning cleanly and execute inside this single session so workers never hit Linux OOM `SIGKILL 137` (`0 B Swap`).
+   - **Parallel Dispatch (`MAX_SAFE >= 1` and (`/herdr-orchestrator` invoked OR `2+` distinct features/UI variants)):** Spawn parallel worker tabs cleanly up to `MAX_SAFE` (`no artificial 2-3 cap`; `5-15` workers on `7.8 GB` RAM, with `cloud_verify.sh` offloading heavy tests to GitHub Actions whenever RAM drops below `1500 MB`).
    - **Tiny Single-File Fixes:** Handle directly in Track 0 when `/herdr-orchestrator` was not requested.
    - **Plan Is Optional (`Direct Build Default`):** For multi-feature prompts, go straight to **Build mode (`-- --dangerously-skip-permissions`)** unless user asks for planning first (`-- --mode plan --dangerously-skip-permissions`).
 

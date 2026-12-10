@@ -158,5 +158,5 @@ When working with **React Native** or **Android/Kotlin** projects inside **Googl
 ## 8. Herdr Case 3 Visual TUI + Multi-Agent Orchestration Directive
 When the user requests multiple parallel terminals, delegates multi-feature tasks, or invokes `/herdr-orchestrator` inside Cloud Shell, load and follow `~/.gemini/config/skills/herdr-orchestrator/SKILL.md`:
 - Prefer native **`herdr`** (`0.9.5+` Option A tabs inside the active workspace via `herdr tab create` + `herdr agent start --kind agy` + `herdr agent prompt` so all workers appear live in top tabs and bottom-left `agents` sidebar), falling back to headless **`hc`** (`herdr-core`) only when no `herdr` server is running (`NEVER GUI herdr-app, NEVER treehouse, NEVER CRG`).
-- Let parallel coding scale dynamically via Turn-1 `MEM_AVAIL_MB` safety math (`MAX_SAFE = floor((MEM_AVAIL_MB - 1200) / 400)`; `5-10+` workers on `7.8 GB` RAM, falling back to single Track 0 when `< 1`).
+- Let parallel coding scale dynamically via Turn-1 `MEM_AVAIL_MB` safety math (`MAX_SAFE = floor((MEM_AVAIL_MB - 400) / 400)`; `5-15` workers on `7.8 GB` RAM, falling back to single Track 0 when `< 800 MB` free RAM).
 - Never run parallel heavy test suites across workers; run `cloud_verify.sh` sequentially `1` worktree at a time (or offload via GitHub Actions).
