@@ -81,6 +81,7 @@ Never launch bare `herdr` from inside an agent tool call (`opens interactive TUI
    - Copy `<repo>/.herdr-orch/{user-request.md,brief-<slug>.md,plan-<slug>.md,inputs/}` into `<worker-cwd>/.herdr-orch/` so every worker accesses everything locally inside its `--cwd`.
    - Record all spawned `<slug>:<tab_id>:<pane_id>:<agent_name>` entries in `<repo>/.herdr-orch/.tabs` (`cleaned up at close`).
    - Sanitize `<agent_name>` to match `^[a-z][a-z0-9_-]{0,31}$` and ensure uniqueness against `herdr agent list`.
+   - Start the sidebar braille spinner daemon once per workspace (`BypassSandbox: true`; singleton `flock` skips duplicates with zero polling/RAM bloat): `python3 ~/.gemini/herdr-spinner.py --daemon 2>/dev/null || true`.
    - **Step A (`Create Tabs in Active Workspace without Stealing Focus`):**
      ```bash
      TAB_JSON="$(herdr tab create --workspace "$WS_ID" --cwd "<worker-cwd>" --label "<slug>" --no-focus)"

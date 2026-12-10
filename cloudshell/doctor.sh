@@ -87,6 +87,7 @@ req_files=(
   "$TARGET_HOME/.gemini/config/rules/build_policy.md"
   "$TARGET_HOME/.config/herdr-core/templates/agy-worker.md"
   "$TARGET_HOME/.config/herdr-core/templates/agy-planner.md"
+  "$TARGET_HOME/.gemini/herdr-spinner.py"
   "$TARGET_HOME/.gemini/config/skills/herdr-orchestrator/SKILL.md"
   "$TARGET_HOME/.agents/skills/codebase-memory/SKILL.md"
   "$TARGET_HOME/.gemini/agents/codebase-memory.md"
@@ -111,6 +112,19 @@ if command -v herdr >/dev/null 2>&1; then
     pass "herdr antigravity-cli integration" "Configured for agy state tracking"
   else
     warn "herdr antigravity-cli integration" "Run: herdr integration install antigravity-cli"
+  fi
+  if [ -f "$TARGET_HOME/.config/herdr/config.toml" ] && grep -qF '$spin' "$TARGET_HOME/.config/herdr/config.toml" 2>/dev/null; then
+    pass "herdr sidebar spinner config" 'Found $spin token in ~/.config/herdr/config.toml'
+  else
+    warn "herdr sidebar spinner config" 'Missing $spin token in ~/.config/herdr/config.toml (re-run setup.sh)'
+  fi
+fi
+
+if [ -f "$TARGET_HOME/.gemini/herdr-spinner.py" ]; then
+  if python3 -m py_compile "$TARGET_HOME/.gemini/herdr-spinner.py" >/dev/null 2>&1; then
+    pass "herdr-spinner syntax" "Compiled cleanly"
+  else
+    fail "herdr-spinner syntax" "py_compile failed on ~/.gemini/herdr-spinner.py"
   fi
 fi
 

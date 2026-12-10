@@ -136,11 +136,76 @@ else
 fi
 
 # ------------------------------------------------------------------------------
-# [3/8] Deploy Herdr Worker/Planner Templates (~/.config/herdr-core/templates/)
+# [3/8] Deploy Herdr Templates, Spinner Daemon & Sidebar Config
 # ------------------------------------------------------------------------------
-echo "--> [3/8] Deploying Herdr worker/planner templates..."
+echo "--> [3/8] Deploying Herdr worker/planner templates & sidebar spinner..."
 mkdir -p "$TARGET_HOME/.config/herdr-core/templates"
 cp "$SCRIPT_DIR/herdr/templates/"*.md "$TARGET_HOME/.config/herdr-core/templates/"
+
+mkdir -p "$TARGET_HOME/.gemini"
+cp "$SCRIPT_DIR/herdr/herdr-spinner.py" "$TARGET_HOME/.gemini/herdr-spinner.py"
+chmod +x "$TARGET_HOME/.gemini/herdr-spinner.py"
+
+HERDR_CFG="$TARGET_HOME/.config/herdr/config.toml"
+HERDR_CFG_BAK="/tmp/herdr-config.toml.bak-$TS"
+mkdir -p "$TARGET_HOME/.config/herdr"
+[ -f "$HERDR_CFG" ] && cp "$HERDR_CFG" "$HERDR_CFG_BAK"
+if python3 - "$HERDR_CFG" <<'PY'
+import re, sys
+from pathlib import Path
+
+cfg_path = Path(sys.argv[1])
+txt = cfg_path.read_text(encoding='utf-8', errors='ignore') if cfg_path.exists() else ''
+
+# Preserve existing $spin customization if user already configured it.
+if '$spin' not in txt:
+    ui_hdr = re.search(r'(?m)^\[ui\]\s*(?:#.*)?$', txt)
+    if not ui_hdr:
+        if txt and not txt.endswith('\n'):
+            txt += '\n'
+        txt += '\n[ui]\nstatus_indicators = "symbols"\n'
+    else:
+        next_hdr = re.search(r'(?m)^\[[^\]]+\]\s*$', txt[ui_hdr.end():])
+        ui_body = txt[ui_hdr.end(): ui_hdr.end() + next_hdr.start()] if next_hdr else txt[ui_hdr.end():]
+        if not re.search(r'(?m)^\s*status_indicators\s*=', ui_body):
+            insert_at = ui_hdr.end()
+            txt = txt[:insert_at] + '\nstatus_indicators = "symbols"' + txt[insert_at:]
+
+    if not re.search(r'(?m)^\[ui\.sidebar\.agents\]\s*(?:#.*)?$', txt):
+        if txt and not txt.endswith('\n'):
+            txt += '\n'
+        txt += (
+            '\n# >>> CLOUD-SHELL-VAULT-SPINNER >>>\n'
+            '[ui.sidebar.agents]\n'
+            'row_gap = 0\n'
+            'rows = [["state_icon", "machine", "workspace", "tab"], ["$spin", "agent"]]\n'
+            '# <<< CLOUD-SHELL-VAULT-SPINNER <<<\n'
+        )
+    else:
+        print('    WARN: [ui.sidebar.agents] already exists in config.toml; add "$spin" to rows manually if desired.')
+
+try:
+    import tomllib
+    tomllib.loads(txt)
+except ModuleNotFoundError:
+    pass
+cfg_path.write_text(txt, encoding='utf-8')
+PY
+then
+  if command -v herdr >/dev/null 2>&1 && herdr status 2>/dev/null | grep -q "status: running"; then
+    if ! herdr server reload-config >/dev/null 2>&1; then
+      echo "    WARN: herdr server reload-config rejected config.toml; restoring backup."
+      [ -f "$HERDR_CFG_BAK" ] && cp "$HERDR_CFG_BAK" "$HERDR_CFG"
+    else
+      python3 "$TARGET_HOME/.gemini/herdr-spinner.py" --stop 2>/dev/null || true
+      sleep 0.2
+      python3 "$TARGET_HOME/.gemini/herdr-spinner.py" --daemon 2>/dev/null || true
+    fi
+  fi
+else
+  echo "    WARN: Failed updating $HERDR_CFG; restoring backup if present."
+  [ -f "$HERDR_CFG_BAK" ] && cp "$HERDR_CFG_BAK" "$HERDR_CFG"
+fi
 
 # ------------------------------------------------------------------------------
 # [4/8] Deploy Skills, CBM Agent Roles & Antigravity CLI Skills
@@ -346,9 +411,25 @@ alias resprobe="$HOME/.gemini/config/skills/zero-bloat-cloud/scripts/resource_pr
 alias diskpurge="$HOME/.gemini/config/skills/zero-bloat-cloud/scripts/emergency_purge.sh"
 alias cs-doctor="bash $HOME/cloud-shell-vault/cloudshell/doctor.sh"
 
+agy-spinner() {
+  case "${1:-status}" in
+    start) python3 "$HOME/.gemini/herdr-spinner.py" --daemon ;;
+    stop)  python3 "$HOME/.gemini/herdr-spinner.py" --stop ;;
+    status)
+      if pgrep -f "herdr-spinner.py" >/dev/null 2>&1; then
+        echo "herdr-spinner ACTIVE"
+      else
+        echo "herdr-spinner OFF"
+      fi
+      ;;
+    *) echo "Usage: agy-spinner [start|stop|status]" ;;
+  esac
+}
+
 # Launch main agy inside Herdr TUI when HERDR_ENV=1; otherwise open herdr TUI (or HC_HEADLESS=1 for hc attach fallback)
 agy-orch() {
   if [ "${HERDR_ENV:-}" = "1" ]; then
+    python3 "$HOME/.gemini/herdr-spinner.py" --daemon 2>/dev/null || true
     agy "$@"
   elif [ "${HC_HEADLESS:-0}" != "1" ] && command -v herdr >/dev/null 2>&1; then
     echo "==> Opening Herdr TUI (type 'agy' inside its workspace pane so spawned workers appear in tabs & bottom-left Agents sidebar; pass HC_HEADLESS=1 agy-orch for headless hc)."

@@ -31,7 +31,7 @@ herdr pane read <pane_id> --source recent-unwrapped --lines 40
 workmode                                          # Keep Cloud Shell awake during sprints (turn off with workmode-off)
 ```
 
-Or click any worker tab at the top / agent in the bottom-left **`agents`** sidebar (`Ctrl+B` navigation in TUI). If running in headless `hc` fallback mode instead: `hc ls`, `hc read <slug>`, `hc attach <slug>`.
+Or click any worker tab at the top / agent in the bottom-left **`agents`** sidebar (`Ctrl+B` navigation in TUI). Working agents animate a rotating braille spinner (`⠋..⠏` via `~/.gemini/herdr-spinner.py` and the `$spin` sidebar token) that clears automatically on `idle`/`done`/`blocked` (`run agy-spinner start|stop|status to inspect or toggle manually`). If running in headless `hc` fallback mode instead: `hc ls`, `hc read <slug>`, `hc attach <slug>`.
 
 ---
 

@@ -16,7 +16,7 @@ cloud-shell-vault/
 │   ├── doctor.sh                          # POSIX health check & parity doctor (`--deep` / `--non-strict`)
 │   ├── GEMINI.md                          # Antigravity master directives, Potato/Karpathy rules & zero-bloat
 │   ├── rules/                             # Permanent global build policies synced to build_policy.md
-│   ├── herdr/templates/                   # `agy-worker.md` & `agy-planner.md` for headless `hc`
+│   ├── herdr/                             # `templates/` (`agy-worker/planner`) + `herdr-spinner.py` (`$spin` daemon)
 │   ├── agents/                            # `codebase-memory` subagent definitions
 │   ├── mcp-gateway/                       # Linux `-pgid`-safe Node `lazy-mcp-gateway.js` (CBM only) + smoke test
 │   ├── skills/                            # Zero-bloat, Android deploy, Herdr Case 3, CBM, Potato/Karpathy/Audit skills
