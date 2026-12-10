@@ -267,10 +267,20 @@ import os, re
 from pathlib import Path
 
 home = Path(os.environ['TARGET_HOME'])
-env_block = r"""# >>> CLOUD-SHELL-VAULT-ENV >>>
+env_file = home / '.gemini' / 'cloudshell-env.sh'
+env_file.parent.mkdir(parents=True, exist_ok=True)
+env_script = r"""# Google Cloud Shell Vault Shared Environment (sourced by ~/.profile and ~/.bashrc)
 NVM_BIN="$(ls -d /usr/local/nvm/versions/node/v2*/bin 2>/dev/null | sort -V | tail -n 1 || true)"
-[ -n "$NVM_BIN" ] && export PATH="$NVM_BIN:$PATH"
-export PATH="$HOME/.local/bin:$PATH"
+if [ -n "$NVM_BIN" ]; then
+  case ":$PATH:" in
+    *":$NVM_BIN:"*) ;;
+    *) export PATH="$NVM_BIN:$PATH" ;;
+  esac
+fi
+case ":$PATH:" in
+  *":$HOME/.local/bin:"*) ;;
+  *) export PATH="$HOME/.local/bin:$PATH" ;;
+esac
 export CARGO_TARGET_DIR="/tmp/cargo-target"
 export npm_config_cache="/tmp/npm-cache"
 export npm_config_tmp="/tmp"
@@ -287,6 +297,11 @@ export CBM_CACHE_DIR="/tmp/cbm-cache-$(id -u 2>/dev/null || echo user)"
 export CBM_MEM_BUDGET_MB="512"
 mkdir -p /tmp/cargo-target /tmp/npm-cache /tmp/pip-cache /tmp/go-build /tmp/go-mod /tmp/.gradle "$CBM_CACHE_DIR" 2>/dev/null || true
 chmod 700 "$CBM_CACHE_DIR" 2>/dev/null || true
+"""
+env_file.write_text(env_script, encoding='utf-8')
+
+env_block = r"""# >>> CLOUD-SHELL-VAULT-ENV >>>
+[ -f "$HOME/.gemini/cloudshell-env.sh" ] && . "$HOME/.gemini/cloudshell-env.sh"
 # <<< CLOUD-SHELL-VAULT-ENV <<<"""
 
 def upsert(path: Path, start: str, end: str, block: str):
@@ -311,8 +326,9 @@ for bp_name in ('.bash_profile', '.bash_login'):
         if '.profile' not in btxt:
             bp.write_text(btxt.rstrip() + '\n\n# Added by cloud-shell-vault so hc login shells keep NVM and CBM exports\n[ -f "$HOME/.profile" ] && . "$HOME/.profile"\n', encoding='utf-8')
 
+# Source cloudshell-env.sh directly (never ~/.profile) so Debian ~/.profile -> ~/.bashrc never recurses
 rc_block = r"""# >>> CLOUD-SHELL-VAULT-SHELL >>>
-[ -f "$HOME/.profile" ] && . "$HOME/.profile"
+[ -f "$HOME/.gemini/cloudshell-env.sh" ] && . "$HOME/.gemini/cloudshell-env.sh"
 alias diskprobe="$HOME/.gemini/config/skills/zero-bloat-cloud/scripts/disk_probe.sh"
 alias resprobe="$HOME/.gemini/config/skills/zero-bloat-cloud/scripts/resource_probe.sh"
 alias diskpurge="$HOME/.gemini/config/skills/zero-bloat-cloud/scripts/emergency_purge.sh"

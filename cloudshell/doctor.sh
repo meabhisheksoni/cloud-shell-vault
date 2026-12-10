@@ -54,11 +54,17 @@ if command -v node >/dev/null 2>&1; then
   fi
 fi
 
-# 2. Login shell exports check
-if [ -f "$TARGET_HOME/.profile" ] && grep -q "CBM_CACHE_DIR" "$TARGET_HOME/.profile"; then
-  pass "~/.profile exports" "CBM_CACHE_DIR and PATH present"
+# 2. Login shell exports & recursion guard check
+if [ -f "$TARGET_HOME/.gemini/cloudshell-env.sh" ] && grep -q "CBM_CACHE_DIR" "$TARGET_HOME/.gemini/cloudshell-env.sh" && [ -f "$TARGET_HOME/.profile" ] && grep -qE "cloudshell-env\.sh|CBM_CACHE_DIR" "$TARGET_HOME/.profile"; then
+  pass "~/.profile exports" "cloudshell-env.sh, CBM_CACHE_DIR and PATH present"
 else
-  fail "~/.profile exports" "Missing CLOUD-SHELL-VAULT-ENV block"
+  fail "~/.profile exports" "Missing cloudshell-env.sh or CLOUD-SHELL-VAULT-ENV block"
+fi
+
+if [ -f "$TARGET_HOME/.bashrc" ] && grep -q '"\$HOME/\.profile"' "$TARGET_HOME/.bashrc" 2>/dev/null; then
+  fail "~/.bashrc recursion" "~/.bashrc sources ~/.profile (can recurse infinitely on Debian login shells!)"
+else
+  pass "~/.bashrc recursion" "No circular ~/.profile source in ~/.bashrc"
 fi
 
 if [ -f "$TARGET_HOME/.bash_profile" ]; then
