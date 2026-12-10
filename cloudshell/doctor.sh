@@ -31,13 +31,19 @@ echo " Cloud Shell Vault + Herdr Case 3 Parity Doctor"
 echo "=========================================================="
 
 # 1. Core tools
-for bin in git node rg jq agy hc codebase-memory-mcp gh python3; do
+for bin in git node rg jq agy herdr codebase-memory-mcp gh python3; do
   if p="$(command -v "$bin" 2>/dev/null)"; then
     pass "Tool $bin" "$p"
   else
     fail "Tool $bin" "Not found on PATH"
   fi
 done
+
+if p="$(command -v hc 2>/dev/null)"; then
+  pass "Optional hc fallback" "$p"
+else
+  warn "Optional hc fallback" "Not installed (only needed outside herdr TUI)"
+fi
 
 if p="$(command -v agy-auth 2>/dev/null)"; then
   pass "Optional agy-auth" "$p"
@@ -97,7 +103,17 @@ for rf in "${req_files[@]}"; do
   fi
 done
 
-# 4. Live hc templates check
+# 4. Herdr runtime + optional hc templates check
+if command -v herdr >/dev/null 2>&1; then
+  HERDR_VER="$(herdr --version 2>/dev/null || echo 'unknown')"
+  pass "herdr version" "$HERDR_VER"
+  if herdr integration status 2>/dev/null | grep -qi "antigravity"; then
+    pass "herdr antigravity-cli integration" "Configured for agy state tracking"
+  else
+    warn "herdr antigravity-cli integration" "Run: herdr integration install antigravity-cli"
+  fi
+fi
+
 if command -v hc >/dev/null 2>&1; then
   TPL_JSON="$(hc templates --json 2>/dev/null || true)"
   if printf "%s" "$TPL_JSON" | python3 -c "import sys, json; names={t['name'] for t in json.load(sys.stdin).get('templates', [])}; sys.exit(0 if {'agy-worker','agy-planner'} <= names else 1)" 2>/dev/null; then

@@ -20,13 +20,13 @@ cloud-shell-vault/
 │   ├── agents/                            # `codebase-memory` subagent definitions
 │   ├── mcp-gateway/                       # Linux `-pgid`-safe Node `lazy-mcp-gateway.js` (CBM only) + smoke test
 │   ├── skills/                            # Zero-bloat, Android deploy, Herdr Case 3, CBM, Potato/Karpathy/Audit skills
-│   │   ├── herdr-orchestrator/            # Headless Cloud Shell `hc` multi-agent orchestration (adaptive uncapped)
+│   │   ├── herdr-orchestrator/            # Visual Cloud Shell `herdr` 0.9.5 tabs + `hc` fallback orchestration
 │   │   ├── codebase-memory/               # CBM structural graph lookup guide (`CBM_CACHE_DIR=/tmp/cbm-cache`)
 │   │   ├── zero-bloat-cloud/              # Ephemeral /tmp build cache redirection & `resource_probe.sh`
 │   │   └── cloud-android-deploy/          # 4-Layer Hybrid RN/Android zero-tap phone deploy & `cloud_verify.sh`
 │   ├── antigravity-cli-skills/            # `auto-hardened-plan` & `multi-phase-audit` pipelines
 │   ├── plugins/                           # /reload-auth plugin for multi-terminal account switching
-│   ├── CLOUD_SHELL_HERDR_GUIDE.md         # Operational guide for `agy-orch`, `hc attach`, and uncapped workers
+│   ├── CLOUD_SHELL_HERDR_GUIDE.md         # Operational guide for `herdr` tabs/agents sidebar + `hc` fallback & uncapped workers
 │   ├── ANTI_FRAGILE_CLOUD_SHELL_SOP.md    # Forensic post-mortem & AI agent guidelines
 │   ├── ZERO_BLOAT_CLOUD_SHELL_GUIDE.md    # 4.8 GB storage conservation guide
 │   ├── THE_0.01_PERCENT_ENGINEER_PLAYBOOK.md # Remote CI & kernel execution playbook
@@ -87,7 +87,7 @@ On first launch, Google OAuth will open in your default browser. Click **Allow**
 | **[`cloudshell/ANTI_FRAGILE_CLOUD_SHELL_SOP.md`](cloudshell/ANTI_FRAGILE_CLOUD_SHELL_SOP.md)** | **AI Agents & Engineers** | Forensic failure post-mortems, strict AI prohibitions, and Windows OpenSSH golden code patterns. |
 | **[`cloudshell/ZERO_BLOAT_CLOUD_SHELL_GUIDE.md`](cloudshell/ZERO_BLOAT_CLOUD_SHELL_GUIDE.md)** | **Cloud Shell** | Ephemeral `/tmp` redirection across Rust, Node, Python, Go, and Gradle to avoid filling the 4.8 GB home disk. |
 | **[`cloudshell/THE_0.01_PERCENT_ENGINEER_PLAYBOOK.md`](cloudshell/THE_0.01_PERCENT_ENGINEER_PLAYBOOK.md)** | **Developers & AI Agents** | Architectural playbook covering CI offloading, OS kernel insights, and cloud execution optimization. |
-| **[`cloudshell/CLOUD_SHELL_HERDR_GUIDE.md`](cloudshell/CLOUD_SHELL_HERDR_GUIDE.md)** | **Cloud Shell Orchestration** | Running headless `hc` (`agy-orch`), adaptive uncapped workers, `CBM` `/tmp` cache, and quota recovery. |
+| **[`cloudshell/CLOUD_SHELL_HERDR_GUIDE.md`](cloudshell/CLOUD_SHELL_HERDR_GUIDE.md)** | **Cloud Shell Orchestration** | Running visual `herdr` (`0.9.5+` tabs & bottom-left `agents` sidebar) with `hc` fallback, adaptive workers, and `CBM` `/tmp` cache. |
 | **[`cloudshell/skills/cloud-android-deploy/SKILL.md`](cloudshell/skills/cloud-android-deploy/SKILL.md)** | **Cloud Shell + Phone** | 4-Layer Hybrid RN/Android build router (Metro `/tmp`, 4-core Codespaces, GitHub Actions) + zero-tap dual SSH tunnel (`-R 5037`, `-L 8081`). |
 | **[`cloudshell/skills/cloud-android-deploy/references/CODESPACES_VS_ACTIONS_AUDIT.md`](cloudshell/skills/cloud-android-deploy/references/CODESPACES_VS_ACTIONS_AUDIT.md)** | **Architects** | Anti-fragile quantitative audit comparing Only-Codespaces vs Only-Actions vs 4-Layer Hybrid (`15 GB-month` math & `2 vCPU` private runner reality). |
 | **[`cloudshell/skills/cloud-android-deploy/references/FRESH_CLOUD_SHELL_GUIDE.md`](cloudshell/skills/cloud-android-deploy/references/FRESH_CLOUD_SHELL_GUIDE.md)** | **Fresh PC / Cloud Shell** | Step-by-step zero-friction setup for a brand-new Windows/Linux PC + fresh Cloud Shell (`csshphone` auto-bridge across all aliases & OEM USB toggles). |

@@ -48,10 +48,10 @@ mkdir -p "$TARGET_HOME/.gemini/config/rules"
 cp "$SCRIPT_DIR/rules/GEMINI.md" "$TARGET_HOME/.gemini/config/rules/build_policy.md"
 
 # ------------------------------------------------------------------------------
-# [2/8] Install Missing Cloud Shell Linux Toolchain (hc, cbm, rg, jq, agy-auth)
+# [2/8] Install Missing Cloud Shell Linux Toolchain (herdr, hc, cbm, rg, jq, agy-auth)
 # ------------------------------------------------------------------------------
 if [ "$SKIP_TOOLS" -eq 0 ]; then
-  echo "--> [2/8] Checking & installing Linux Case 3 binaries (hc, cbm, rg, jq, agy-auth)..."
+  echo "--> [2/8] Checking & installing Linux Case 3 binaries (herdr, hc, cbm, rg, jq, agy-auth)..."
 
   # Preserve existing mcp_config before third-party installers run
   for mc in "$TARGET_HOME/.gemini/config/mcp_config.json" "$TARGET_HOME/.gemini/antigravity/mcp_config.json"; do
@@ -60,10 +60,18 @@ if [ "$SKIP_TOOLS" -eq 0 ]; then
     fi
   done
 
+  if ! command -v herdr >/dev/null 2>&1; then
+    echo "    Installing Herdr TUI & workspace runtime (herdr 0.9.5+)..."
+    curl -fsSL https://herdr.dev/install.sh | sh < /dev/null || true
+    if ! command -v herdr >/dev/null 2>&1 && [ "$(uname -m)" = "x86_64" ]; then
+      curl -fsSL -o "$TARGET_HOME/.local/bin/herdr" https://github.com/herdrdev/herdr/releases/download/v0.9.5/herdr-linux-x86_64 || true
+      chmod +x "$TARGET_HOME/.local/bin/herdr" 2>/dev/null || true
+    fi
+  fi
+
   if ! command -v hc >/dev/null 2>&1; then
-    echo "    Installing herdr-core (hc)..."
-    HC_INSTALL_DIR="$TARGET_HOME/.local/bin" curl -fsSL https://releases.herdr.dev/core/install.sh | sh || \
-      HC_INSTALL_DIR="$TARGET_HOME/.local/bin" curl -fsSL https://herdr.dev/install.sh | sh || true
+    echo "    Installing optional herdr-core (hc) headless fallback..."
+    HC_INSTALL_DIR="$TARGET_HOME/.local/bin" curl -fsSL https://releases.herdr.dev/core/install.sh | sh < /dev/null || true
   fi
 
   APT_PKGS=""
@@ -76,7 +84,11 @@ if [ "$SKIP_TOOLS" -eq 0 ]; then
 
   if ! command -v agy >/dev/null 2>&1; then
     echo "    Installing Antigravity CLI (agy)..."
-    curl -fsSL https://antigravity.google/cli/install.sh | bash || true
+    curl -fsSL https://antigravity.google/cli/install.sh | bash < /dev/null || true
+  fi
+
+  if command -v herdr >/dev/null 2>&1 && command -v agy >/dev/null 2>&1; then
+    herdr integration install antigravity-cli < /dev/null >/dev/null 2>&1 || true
   fi
 
   if ! command -v agy-auth >/dev/null 2>&1 && command -v npm >/dev/null 2>&1; then
@@ -334,10 +346,13 @@ alias resprobe="$HOME/.gemini/config/skills/zero-bloat-cloud/scripts/resource_pr
 alias diskpurge="$HOME/.gemini/config/skills/zero-bloat-cloud/scripts/emergency_purge.sh"
 alias cs-doctor="bash $HOME/cloud-shell-vault/cloudshell/doctor.sh"
 
-# Launch main agy inside hc PTY and attach interactively so $HC_TERMINAL_ID stays live without detaching on prompts
+# Launch main agy inside Herdr TUI when HERDR_ENV=1; otherwise open herdr TUI (or HC_HEADLESS=1 for hc attach fallback)
 agy-orch() {
-  if [ -n "${HC_TERMINAL_ID:-}" ]; then
+  if [ "${HERDR_ENV:-}" = "1" ]; then
     agy "$@"
+  elif [ "${HC_HEADLESS:-0}" != "1" ] && command -v herdr >/dev/null 2>&1; then
+    echo "==> Opening Herdr TUI (type 'agy' inside its workspace pane so spawned workers appear in tabs & bottom-left Agents sidebar; pass HC_HEADLESS=1 agy-orch for headless hc)."
+    herdr
   elif command -v hc >/dev/null 2>&1; then
     _AGY_ORCH_SEQ=$(( ${_AGY_ORCH_SEQ:-0} + 1 ))
     local name="orch-$$-${_AGY_ORCH_SEQ}"

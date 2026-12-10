@@ -1,4 +1,4 @@
-# Cloud Shell Headless Herdr Case 3 (`hc` + `CBM` + `5-10+` Workers) Guide
+# Cloud Shell Herdr Case 3 (`herdr` Visual Tabs + `CBM` + `5-10+` Workers) Guide
 
 ## 1. Fresh Cloud Shell One-Command Setup
 
@@ -14,23 +14,24 @@ bash ~/cloud-shell-vault/cloudshell/doctor.sh --deep
 
 ---
 
-## 2. Starting Main Agent (`agy-orch` vs Bare `agy`)
+## 2. Starting Main Agent (`herdr` + `agy` Recommended vs Headless `hc`)
 
-- **`agy-orch` (`Recommended`):** Runs `hc run agy`, giving Main a live `$HC_TERMINAL_ID`. Workers launched by Main receive `--parent` automatically, push live `<hc from="...">` replies back into Main, and support `hc wait --children all`.
-- **Bare `agy` (`Also Supported`):** Works without `$HC_TERMINAL_ID`. Main launches workers with `--outlive-parent`, monitors via `hc wait` / `hc events --json`, and reads `.herdr-orch/<slug>.md` receipts.
+- **`herdr` TUI + `agy` (`Recommended`):** Run `herdr` in Cloud Shell (`or agy-orch`), then start `agy` inside its workspace pane (`HERDR_ENV=1`). Workers launched by `/herdr-orchestrator` open as **Option A tabs inside the active workspace** and appear live in the **top tab bar and bottom-left `agents` sidebar**.
+- **Headless `hc` Fallback (`HC_HEADLESS=1 agy-orch` or bare `agy` with no `herdr` server):** Launches background `hc` workers monitored via `hc ls`, `hc read`, and `hc attach`.
 
 ---
 
-## 3. Watching & Steering Live Headless Workers
+## 3. Watching & Steering Live Workers
 
-Because Cloud Shell SSH has no GUI tabs (`herdr-app` skipped):
+Inside **`herdr`** (`0.9.5+`):
 
 ```bash
-hc ls                  # Live table of all active/idle/blocked workers
-hc read <slug>         # Print worker screen and scrollback
-hc attach <slug>       # Jump interactively into worker terminal (Ctrl+\ detaches without killing)
-workmode               # Keep Cloud Shell awake during multi-worker runs (turn off with workmode-off)
+herdr agent list                                  # Live JSON state of all worker agents
+herdr pane read <pane_id> --source recent-unwrapped --lines 40
+workmode                                          # Keep Cloud Shell awake during sprints (turn off with workmode-off)
 ```
+
+Or click any worker tab at the top / agent in the bottom-left **`agents`** sidebar (`Ctrl+B` navigation in TUI). If running in headless `hc` fallback mode instead: `hc ls`, `hc read <slug>`, `hc attach <slug>`.
 
 ---
 
