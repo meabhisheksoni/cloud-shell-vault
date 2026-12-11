@@ -80,11 +80,11 @@ bash ~/.gemini/config/skills/zero-bloat-cloud/scripts/resource_probe.sh
 
 Read `references/CODESPACES_VS_ACTIONS_AUDIT.md` for full math. Route every verification and build automatically using `resource_probe.sh`, `cloud_verify.sh`, and repo visibility:
 
-0. **Admission-Controlled Verification Gate (`scripts/cloud_verify.sh`):**
-   - **NEVER** spawn concurrent `npm test`, `tsc`, or `./gradlew test*` across parallel Herdr/terminal sessions inside one `2`-vCPU / `0 B`-Swap Cloud Shell.
-   - Always run `bash ~/.gemini/config/skills/cloud-android-deploy/scripts/cloud_verify.sh <project_dir>`. It checks live CPU load (`load1 / nproc`), `MemAvailable`, and `flock -w 15`:
-     - Runs React Native `tsc` + single-worker `jest` (`--runInBand`, `NODE_OPTIONS=--max-old-space-size=1024`) inside `/tmp` ONLY when `GREEN`/`AMBER`.
-     - Automatically offloads to GitHub Actions (`android-apk.yml`) whenever Cloud Shell is `RED`, lock is contended `>15s`, or the project is pure Kotlin/Gradle.
+0. **Admission-Controlled Verification Gate (`scripts/cloud_verify.sh` + `~/.local/bin/cs-heavy-guard`):**
+   - **NEVER** spawn raw concurrent `npm test`, `npx jest`, `vitest`, or `./gradlew test*` across parallel Herdr/terminal sessions inside one `2`-vCPU / `0 B`-Swap Cloud Shell (`~/.local/bin/cs-heavy-guard` intercepts direct `npm`/`npx`/`jest`/`vitest` test calls automatically).
+   - Always run `bash ~/.gemini/config/skills/cloud-android-deploy/scripts/cloud_verify.sh <project_dir>`. It checks instantaneous `/proc/stat` CPU %, `load1 / nproc`, active `HEAVY_PROCS`, `MemAvailable`, and `flock`:
+     - Runs React Native `tsc` + single-worker `jest` (`--runInBand`, `NODE_OPTIONS=--max-old-space-size=1024`) inside `/tmp` ONLY when `GREEN` and `HEAVY_PROCS == 0` and `CPU_PCT < 80%`.
+     - Automatically offloads immediately to GitHub Actions (auto-detecting `ci-verify.yml`, `android-apk.yml`, `android-release.yml`, `ci.yml`, or `workflow_dispatch` YAML, and passing `-f test_only=true` cleanly when declared) whenever `HEAVY_PROCS >= 1`, live CPU `>= 80%`, `RES_STATUS = RED`, `AMBER + load >= cores`, lock is contended `>5s`, or the project is pure Kotlin/Gradle.
 1. **Layer 1 — React Native JS / TS / UI Changes (`1–2 seconds`, `∞` edits, `0` GitHub quota):**
    - Run `scripts/start_metro.sh <project_dir>` in Cloud Shell (`/tmp` `node_modules` + 1-sec sync watcher) and verify `curl -fsS http://localhost:8081/status` returns `packager-status:running`.
    - Ensure the dual SSH tunnel forwards **both** `-R 127.0.0.1:5037:127.0.0.1:5037` AND `-L 127.0.0.1:8081:127.0.0.1:8081` (because `adb reverse tcp:8081 tcp:8081` sends phone `:8081` traffic to the local PC's `:8081`, which `-L 8081` pipes straight to Cloud Shell Metro `:8081`).

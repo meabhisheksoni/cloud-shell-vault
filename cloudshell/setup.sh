@@ -146,6 +146,15 @@ mkdir -p "$TARGET_HOME/.gemini"
 cp "$SCRIPT_DIR/herdr/herdr-spinner.py" "$TARGET_HOME/.gemini/herdr-spinner.py"
 chmod +x "$TARGET_HOME/.gemini/herdr-spinner.py"
 
+if [ -f "$SCRIPT_DIR/bin/cs-heavy-guard" ]; then
+  mkdir -p "$TARGET_HOME/.local/bin"
+  cp "$SCRIPT_DIR/bin/cs-heavy-guard" "$TARGET_HOME/.local/bin/cs-heavy-guard"
+  chmod +x "$TARGET_HOME/.local/bin/cs-heavy-guard"
+  for shim in npm npx jest vitest; do
+    ln -sfn "$TARGET_HOME/.local/bin/cs-heavy-guard" "$TARGET_HOME/.local/bin/$shim"
+  done
+fi
+
 HERDR_CFG="$TARGET_HOME/.config/herdr/config.toml"
 HERDR_CFG_BAK="/tmp/herdr-config.toml.bak-$TS"
 mkdir -p "$TARGET_HOME/.config/herdr"
@@ -354,10 +363,17 @@ if [ -n "$NVM_BIN" ]; then
     *) export PATH="$NVM_BIN:$PATH" ;;
   esac
 fi
-case ":$PATH:" in
-  *":$HOME/.local/bin:"*) ;;
-  *) export PATH="$HOME/.local/bin:$PATH" ;;
-esac
+# Always force ~/.local/bin ahead of NVM_BIN so cs-heavy-guard shims stay first
+CLEAN_PATH=""
+IFS=':'
+for _p in $PATH; do
+  [ -n "$_p" ] || continue
+  [ "$_p" = "$HOME/.local/bin" ] && continue
+  CLEAN_PATH="${CLEAN_PATH:+$CLEAN_PATH:}$_p"
+done
+unset IFS _p
+export PATH="$HOME/.local/bin${CLEAN_PATH:+:$CLEAN_PATH}"
+unset CLEAN_PATH
 export CARGO_TARGET_DIR="/tmp/cargo-target"
 export npm_config_cache="/tmp/npm-cache"
 export npm_config_tmp="/tmp"

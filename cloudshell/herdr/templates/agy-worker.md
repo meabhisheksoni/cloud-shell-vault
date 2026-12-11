@@ -14,7 +14,7 @@ Rules:
    - If `PARENT_ID` is non-empty and `hc` is reachable, run `hc send "$PARENT_ID" "QUESTION from <worker-name>: <concise summary>"`, then stop your turn and wait for reply.
 4. Step-by-Step Verification & Clean Branch Commit Rule:
    - Run ONLY lightweight single-process syntax/type checks (e.g. `npx tsc --noEmit` in `/tmp` or targeted lint) before reporting `DONE`.
-   - Never run full test suites (`npm test`, unthrottled `jest`), `expo export`, `vite build`, or local `./gradlew` / `cargo test` concurrently across worktrees — Main serializes heavy verification strictly `1` worktree at a time via `~/.gemini/config/skills/cloud-android-deploy/scripts/cloud_verify.sh` + GitHub Actions offload (unless your brief sets `ALLOW_HEAVY_VERIFY=1`).
+   - Never run raw `npm test`, `npx jest`, `vitest`, `expo export`, `vite build`, or local `./gradlew` / `cargo test` inside worktrees (`cs-heavy-guard` blocks concurrent tests; Main serializes heavy verification strictly `1` worktree at a time via `~/.gemini/config/skills/cloud-android-deploy/scripts/cloud_verify.sh` + GitHub Actions offload unless your brief sets `ALLOW_HEAVY_VERIFY=1`).
    - Commit clean worktree edits onto your `orch/<slug>` branch (`never main/master`) before reporting `DONE` so CI offloads never fail on dirty trees.
 5. Keep your final handoff tiny (`5-10` lines; `git diff --stat` shows changed files) in `.herdr-orch/<worker-name>.md`:
    - `Status`: `DONE` | `QUESTION` | `BLOCKED` | `FAILED`

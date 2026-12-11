@@ -1,0 +1,187 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# Runtime PATH Admission Guard for Cloud Shell (2 vCPU / 0 B Swap).
+# Linked from ~/.local/bin/{npm,npx,jest,vitest} ahead of NVM Node so direct
+# Jest/Vitest/test commands never bypass flock or CPU/RAM CI offloading.
+# ==============================================================================
+set -euo pipefail
+
+INVOKED_AS="$(basename "$0")"
+SELF_DIR="$(cd "$(dirname "$0")" && pwd -P)"
+
+find_real_bin() {
+  local target="$1" dir IFS=':'
+  for dir in $PATH; do
+    [ -n "$dir" ] || continue
+    case "$dir" in
+      "$HOME/.local/bin"|"$SELF_DIR") continue ;;
+    esac
+    if [ -x "$dir/$target" ] && [ ! -d "$dir/$target" ]; then
+      printf '%s\n' "$dir/$target"
+      return 0
+    fi
+  done
+  return 1
+}
+
+REAL_BIN="$(find_real_bin "$INVOKED_AS" || true)"
+if [ -z "$REAL_BIN" ]; then
+  echo "[cs-guard] ERROR: Real '$INVOKED_AS' binary not found in PATH outside $HOME/.local/bin." >&2
+  exit 127
+fi
+
+if [ "${CLOUD_VERIFY_BYPASS_GUARD:-0}" = "1" ]; then
+  exec "$REAL_BIN" "$@"
+fi
+
+IS_HEAVY=0
+IS_TARGETED=0
+
+case "$INVOKED_AS" in
+  jest|vitest)
+    IS_HEAVY=1
+    for arg in "$@"; do
+      case "$arg" in
+        -t|--testNamePattern|-t=*|--testNamePattern=*|*.test.*|*.spec.*) IS_TARGETED=1 ;;
+      esac
+    done
+    ;;
+  npm)
+    sub="${1:-}"
+    arg2="${2:-}"
+    case "$sub" in
+      t|test|tst) IS_HEAVY=1 ;;
+      run|run-script)
+        case "$arg2" in
+          test|test:*|jest|vitest|e2e) IS_HEAVY=1 ;;
+        esac
+        ;;
+      exec)
+        for arg in "$@"; do
+          case "$arg" in
+            jest|vitest|*/jest|*/vitest) IS_HEAVY=1 ;;
+          esac
+        done
+        ;;
+    esac
+    ;;
+  npx)
+    cmd_tok=""
+    skip_next=0
+    for arg in "$@"; do
+      if [ "$skip_next" -eq 1 ]; then
+        skip_next=0
+        continue
+      fi
+      case "$arg" in
+        -p|--package) skip_next=1; continue ;;
+        -*) continue ;;
+        *)
+          cmd_tok="$arg"
+          break
+          ;;
+      esac
+    done
+    case "$cmd_tok" in
+      jest|vitest|*/jest|*/vitest)
+        IS_HEAVY=1
+        for arg in "$@"; do
+          case "$arg" in
+            -t|--testNamePattern|-t=*|--testNamePattern=*|*.test.*|*.spec.*) IS_TARGETED=1 ;;
+          esac
+        done
+        ;;
+      react-native|*/react-native)
+        for arg in "$@"; do
+          case "$arg" in
+            build-android|run-android) IS_HEAVY=1 ;;
+          esac
+        done
+        ;;
+      expo|*/expo)
+        for arg in "$@"; do
+          case "$arg" in
+            run:android|prebuild) IS_HEAVY=1 ;;
+          esac
+        done
+        ;;
+    esac
+    ;;
+esac
+
+if [ "$IS_HEAVY" -eq 0 ]; then
+  exec "$REAL_BIN" "$@"
+fi
+
+find_repo_root() {
+  local d="$PWD" next
+  while [ "$d" != "/" ]; do
+    if [ -f "$d/package.json" ]; then
+      printf '%s\n' "$d"
+      return 0
+    fi
+    next="$(dirname "$d")"
+    [ "$next" = "$d" ] && break
+    d="$next"
+  done
+  return 1
+}
+
+REPO_ROOT="$(find_repo_root || true)"
+CLOUD_VERIFY="${CLOUD_VERIFY_SCRIPT:-$HOME/.gemini/config/skills/cloud-android-deploy/scripts/cloud_verify.sh}"
+PROBE_SCRIPT="${PROBE_SCRIPT:-$HOME/.gemini/config/skills/zero-bloat-cloud/scripts/resource_probe.sh}"
+
+# Untargeted suite invocations route straight through cloud_verify.sh (/tmp deps + flock + CI offload)
+if [ "$IS_TARGETED" -eq 0 ] && [ -n "$REPO_ROOT" ] && [ -f "$CLOUD_VERIFY" ]; then
+  echo "[cs-guard] Routing '$INVOKED_AS $*' through cloud_verify.sh admission gate..." >&2
+  exec bash "$CLOUD_VERIFY" "$REPO_ROOT"
+fi
+
+if [ -f "$PROBE_SCRIPT" ]; then
+  eval "$(bash "$PROBE_SCRIPT" --env)"
+else
+  RES_STATUS="GREEN"; RES_HEAVY_PROCS=0; RES_CPU_PCT=0
+fi
+
+if [ "${RES_HEAVY_PROCS:-0}" -ge 1 ] || [ "${RES_CPU_PCT:-0}" -ge 80 ] || [ "$RES_STATUS" = "RED" ]; then
+  if [ -n "$REPO_ROOT" ] && [ -f "$CLOUD_VERIFY" ]; then
+    echo "[cs-guard] High load ($RES_STATUS, Heavy=${RES_HEAVY_PROCS:-0}, CPU=${RES_CPU_PCT:-0}%); offloading '$INVOKED_AS $*' to GitHub Actions..." >&2
+    exec bash "$CLOUD_VERIFY" --ci "$REPO_ROOT"
+  fi
+  echo "STOP: Blocked '$INVOKED_AS $*' ($RES_STATUS, Heavy=${RES_HEAVY_PROCS:-0}, CPU=${RES_CPU_PCT:-0}%). Use cloud_verify.sh --ci instead." >&2
+  exit 2
+fi
+
+LOCK_FILE="/tmp/cs-heavy-verify.lock"
+if command -v flock >/dev/null 2>&1; then
+  exec 9>"$LOCK_FILE"
+  if ! flock -w 5 9; then
+    if [ -n "$REPO_ROOT" ] && [ -f "$CLOUD_VERIFY" ]; then
+      echo "[cs-guard] Lock contended; offloading '$INVOKED_AS $*' to GitHub Actions..." >&2
+      exec bash "$CLOUD_VERIFY" --ci "$REPO_ROOT"
+    fi
+    echo "STOP: Another verification process owns $LOCK_FILE." >&2
+    exit 2
+  fi
+fi
+
+if [ -f "$PROBE_SCRIPT" ]; then
+  eval "$(bash "$PROBE_SCRIPT" --env)"
+  if [ "${RES_HEAVY_PROCS:-0}" -ge 1 ] || [ "${RES_CPU_PCT:-0}" -ge 80 ] || [ "$RES_STATUS" = "RED" ]; then
+    if [ -n "$REPO_ROOT" ] && [ -f "$CLOUD_VERIFY" ]; then
+      echo "[cs-guard] Post-lock pressure ($RES_STATUS); offloading to GitHub Actions..." >&2
+      exec bash "$CLOUD_VERIFY" --ci "$REPO_ROOT"
+    fi
+    exit 2
+  fi
+fi
+
+export CLOUD_VERIFY_BYPASS_GUARD=1
+export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--max-old-space-size=1024"
+if [ "$INVOKED_AS" = "jest" ] || { [ "$INVOKED_AS" = "npx" ] && printf '%s' "$*" | grep -q "jest"; }; then
+  case " $* " in
+    *" --runInBand "*|*" -i "*) exec "$REAL_BIN" "$@" ;;
+    *) exec "$REAL_BIN" "$@" --runInBand ;;
+  esac
+fi
+exec "$REAL_BIN" "$@"

@@ -103,6 +103,7 @@ req_files=(
   "$TARGET_HOME/.config/herdr-core/templates/agy-worker.md"
   "$TARGET_HOME/.config/herdr-core/templates/agy-planner.md"
   "$TARGET_HOME/.gemini/herdr-spinner.py"
+  "$TARGET_HOME/.local/bin/cs-heavy-guard"
   "$TARGET_HOME/.gemini/config/skills/herdr-orchestrator/SKILL.md"
   "$TARGET_HOME/.gemini/config/skills/rn-3d-motion-architect/SKILL.md"
   "$TARGET_HOME/.gemini/config/skills/rn-anatomy/SKILL.md"
@@ -124,6 +125,14 @@ for rf in "${req_files[@]}"; do
     fail "File" "Missing: $rf"
   fi
 done
+
+if [ -x "$TARGET_HOME/.local/bin/cs-heavy-guard" ]; then
+  if [ "$(command -v npx 2>/dev/null || true)" = "$TARGET_HOME/.local/bin/npx" ] && [ "$(command -v npm 2>/dev/null || true)" = "$TARGET_HOME/.local/bin/npm" ]; then
+    pass "cs-heavy-guard PATH shims" "npm/npx/jest/vitest sit ahead of NVM Node"
+  else
+    warn "cs-heavy-guard PATH shims" "Reload shell (source ~/.bashrc) or check symlinked ~/.local/bin/{npm,npx}"
+  fi
+fi
 
 # 4. Herdr runtime + optional hc templates check
 if command -v herdr >/dev/null 2>&1; then

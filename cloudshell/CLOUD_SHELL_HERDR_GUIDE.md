@@ -40,7 +40,7 @@ Or click any worker tab at the top / agent in the bottom-left **`agents`** sideb
 - `herdr-orchestrator` computes `MAX_SAFE = floor((MEM_AVAIL_MB - 400) / 400)` from live `/proc/meminfo` (`400 MB OS reserve + ~354-400 MB per agy`).
 - On `7.8 GB` Cloud Shell (`~7.2 GB` free), `5` to `15` parallel workers run without any artificial cap (`falling back to Track 0 single session if MEM_AVAIL_MB < 800 MB`, while `cloud_verify.sh` auto-offloads heavy tests when free RAM drops below `1500 MB`).
 - Workers run syntax checks only and commit cleanly on `orch/<slug>`.
-- Main runs `cloud_verify.sh` sequentially `1` worktree at a time (`wiping /tmp/<repo>-verify clean per run, symlinking /tmp/<repo>-deps/node_modules, offloading Kotlin & RED pressure to GitHub Actions`), then cleans remote `orch/<slug>` branches after Boss merge.
+- Main runs `cloud_verify.sh` sequentially `1` worktree at a time (`enforced at PATH level by ~/.local/bin/cs-heavy-guard` + live `/proc/stat` CPU & `HEAVY_PROCS >= 1` immediate GitHub Actions offload + workflow/test_only auto-detection), closes finished worker tabs cleanly once verified to free `~400 MB` RAM each, and cleans remote `orch/<slug>` branches after Boss merge.
 
 ---
 

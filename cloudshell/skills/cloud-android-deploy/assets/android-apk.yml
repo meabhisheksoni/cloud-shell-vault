@@ -38,6 +38,7 @@ jobs:
           cache: 'npm'
 
       - name: Setup JDK 17
+        if: inputs.test_only != true || hashFiles('package.json') == ''
         uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
@@ -45,6 +46,7 @@ jobs:
 
       # Do NOT use android-actions/setup-android@v3 (deprecated `tools` package fails on cmdline-tools 16.0).
       - name: Accept Android SDK Licenses & Ensure Required SDK Packages
+        if: inputs.test_only != true || hashFiles('package.json') == ''
         run: |
           SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           SDKMANAGER=$(ls -d "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -n 1)
@@ -54,6 +56,7 @@ jobs:
           "$SDKMANAGER" "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.1.12297006"
 
       - name: Setup Gradle cache
+        if: inputs.test_only != true || hashFiles('package.json') == ''
         uses: gradle/actions/setup-gradle@v4
 
       - name: Install JS dependencies & Verify JS/TS

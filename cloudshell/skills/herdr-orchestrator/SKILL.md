@@ -106,7 +106,7 @@ Never launch bare `herdr` from inside an agent tool call (`opens interactive TUI
 2. **Mandatory Zero-Compression Brief Prep (`Embedded Worker Rules`):**
    - Because `herdr agent start --kind agy` does not inject `herdr-core/templates`, embed these exact `Worker Rules` inside `brief-<slug>.md` alongside full verbatim requirements + Turn-1 map clues (`pinned file slice, CBM helpers/lines, SKILL.md paths, Repo Guardrails, cohesive 150-400 line reads`):
      - Never modify unrelated files, never call `index_repository` inside worktrees, never run `npm install`/`yarn` into `/tmp` `node_modules` symlinks, and never merge to `main`/`master` or run `adb install`/`deploy_phone.sh`.
-     - Run ONLY lightweight single-process syntax checks (`npx tsc --noEmit` in `/tmp` or lint); NEVER run concurrent `npm test`, `jest`, or `./gradlew` (`Main serializes cloud_verify.sh`).
+     - Run ONLY lightweight single-process syntax checks (`npx tsc --noEmit` in `/tmp` or lint); NEVER run raw `npm test`, `npx jest`, `vitest`, or `./gradlew` (`~/.local/bin/cs-heavy-guard` gates direct test calls, and Main serializes verification via `cloud_verify.sh` + GitHub Actions offload).
      - Commit clean edits onto `orch/<slug>` before reporting `DONE`.
      - If blocked on an ambiguity or fork, write `QUESTION:` / `BLOCKED:` options in `.herdr-orch/<slug>.md` and end your turn cleanly (`never prompt the human user directly`).
      - Write a compact `5-10` line receipt in `.herdr-orch/<slug>.md` (`Status`, `Verification`, `Contract`/`Blockers`) and end turn cleanly (`triggers idle/done -> wakes Main automatically`).
@@ -150,7 +150,7 @@ Never launch bare `herdr` from inside an agent tool call (`opens interactive TUI
      ```bash
      bash ~/.gemini/config/skills/cloud-android-deploy/scripts/cloud_verify.sh --auto-push "<wt>"
      ```
-   - Keep idle worker tabs alive until Boss approves merge to `main`/`master` and `1x` post-merge full test + APK/bundle verification passes cleanly.
+   - Close verified finished worker tabs cleanly right away (`herdr tab close "$TAB_ID"`; keep work persisted safely on `orch/<slug>` git branch + `<wt>/.herdr-orch/<slug>.md`, holding at most `1` reviewer tab open if needed) so idle `400 MB` `agy` sessions do not bloat RAM or CPU before the next wave or Boss merge.
 
 ---
 

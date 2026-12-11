@@ -17,6 +17,7 @@ cloud-shell-vault/
 │   ├── GEMINI.md                          # Antigravity master directives, Potato/Karpathy rules & zero-bloat
 │   ├── rules/                             # Permanent global build policies synced to build_policy.md
 │   ├── herdr/                             # `templates/` (`agy-worker/planner`) + `herdr-spinner.py` (`$spin` daemon)
+│   ├── bin/                               # `cs-heavy-guard` PATH shims (`npm`/`npx`/`jest`/`vitest`)
 │   ├── agents/                            # `codebase-memory` subagent definitions
 │   ├── mcp-gateway/                       # Linux `-pgid`-safe Node `lazy-mcp-gateway.js` (CBM only) + smoke test
 │   ├── skills/                            # Zero-bloat, Android, Herdr Case 3, CBM, 3D motion, web-craft, UI, Stitch & GCP skills
