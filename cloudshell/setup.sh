@@ -91,14 +91,11 @@ if [ "$SKIP_TOOLS" -eq 0 ]; then
     herdr integration install antigravity-cli < /dev/null >/dev/null 2>&1 || true
   fi
 
-  if ! command -v agy-auth >/dev/null 2>&1 && command -v npm >/dev/null 2>&1; then
-    echo "    Installing @fikrilal/agy-auth..."
-    NODE_BIN_DIR="$(dirname "$(command -v node)")"
-    if [ -w "$NODE_BIN_DIR" ]; then
+  if [ ! -x "$TARGET_HOME/.local/bin/agy-auth" ] && command -v npm >/dev/null 2>&1; then
+    echo "    Installing @fikrilal/agy-auth into persistent ~/.local/bin..."
+    unset npm_config_tmp 2>/dev/null || true
+    TMPDIR="/tmp" npm_config_cache="/tmp/npm-cache" npm_config_prefix="$TARGET_HOME/.local" \
       npm install -g --no-audit --no-fund @fikrilal/agy-auth || true
-    else
-      npm_config_prefix="$TARGET_HOME/.local" npm install -g --no-audit --no-fund @fikrilal/agy-auth || true
-    fi
   fi
 
   if ! command -v codebase-memory-mcp >/dev/null 2>&1; then
@@ -357,26 +354,22 @@ env_file = home / '.gemini' / 'cloudshell-env.sh'
 env_file.parent.mkdir(parents=True, exist_ok=True)
 env_script = r"""# Google Cloud Shell Vault Shared Environment (sourced by ~/.profile and ~/.bashrc)
 NVM_BIN="$(ls -d /usr/local/nvm/versions/node/v2*/bin 2>/dev/null | sort -V | tail -n 1 || true)"
-if [ -n "$NVM_BIN" ]; then
-  case ":$PATH:" in
-    *":$NVM_BIN:"*) ;;
-    *) export PATH="$NVM_BIN:$PATH" ;;
-  esac
-fi
-# Always force ~/.local/bin ahead of NVM_BIN so cs-heavy-guard shims stay first
+# Always force ~/.local/bin then $NVM_BIN ahead of /usr/bin (avoids Node v18 shadowing Node v26)
 CLEAN_PATH=""
 IFS=':'
 for _p in $PATH; do
   [ -n "$_p" ] || continue
   [ "$_p" = "$HOME/.local/bin" ] && continue
+  [ -n "$NVM_BIN" ] && [ "$_p" = "$NVM_BIN" ] && continue
   CLEAN_PATH="${CLEAN_PATH:+$CLEAN_PATH:}$_p"
 done
 unset IFS _p
-export PATH="$HOME/.local/bin${CLEAN_PATH:+:$CLEAN_PATH}"
+export PATH="$HOME/.local/bin${NVM_BIN:+:$NVM_BIN}${CLEAN_PATH:+:$CLEAN_PATH}"
 unset CLEAN_PATH
 export CARGO_TARGET_DIR="/tmp/cargo-target"
 export npm_config_cache="/tmp/npm-cache"
-export npm_config_tmp="/tmp"
+unset npm_config_tmp 2>/dev/null || true
+export TMPDIR="/tmp"
 export YARN_CACHE_FOLDER="/tmp/yarn-cache"
 export PIP_NO_CACHE_DIR=1
 export PIP_CACHE_DIR="/tmp/pip-cache"

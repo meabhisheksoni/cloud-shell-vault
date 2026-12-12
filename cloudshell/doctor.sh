@@ -54,10 +54,12 @@ else
   warn "Optional hc fallback" "Not installed (only needed outside herdr TUI)"
 fi
 
-if p="$(command -v agy-auth 2>/dev/null)"; then
-  pass "Optional agy-auth" "$p"
+if [ -x "$TARGET_HOME/.local/bin/agy-auth" ]; then
+  pass "Optional agy-auth (persistent)" "$TARGET_HOME/.local/bin/agy-auth"
+elif p="$(command -v agy-auth 2>/dev/null)"; then
+  warn "Optional agy-auth (ephemeral)" "Installed at $p (will reset after VM idle; re-run setup.sh to persist in ~/.local/bin)"
 else
-  warn "Optional agy-auth" "Not installed (install via npm install -g @fikrilal/agy-auth)"
+  warn "Optional agy-auth" "Not installed (re-run setup.sh or install with npm_config_prefix=\$HOME/.local)"
 fi
 
 if command -v node >/dev/null 2>&1; then

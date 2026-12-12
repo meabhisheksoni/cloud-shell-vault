@@ -24,7 +24,7 @@ rustup component remove rust-docs 2>/dev/null || true
 ```bash
 # Redirect global package manager caches
 export npm_config_cache="/tmp/npm-cache"
-export npm_config_tmp="/tmp"
+export TMPDIR="/tmp"
 export YARN_CACHE_FOLDER="/tmp/yarn-cache"
 export PNPM_HOME="/tmp/pnpm-home"
 

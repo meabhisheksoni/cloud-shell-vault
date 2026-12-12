@@ -83,7 +83,7 @@ Never execute standard build commands without applying their respective ephemera
 - **Cache Redirection:**
   ```bash
   export npm_config_cache="/tmp/bloatless_npm_cache"
-  export npm_config_tmp="/tmp"
+  export TMPDIR="/tmp"
   export YARN_CACHE_FOLDER="/tmp/bloatless_yarn_cache"
   export PNPM_HOME="/tmp/bloatless_pnpm_home"
   export NEXT_CACHE_DIR="/tmp/bloatless_next_cache"
