@@ -54,6 +54,16 @@ else
   warn "Optional hc fallback" "Not installed (only needed outside herdr TUI)"
 fi
 
+if [ -f "$TARGET_HOME/.local/share/browsermcp/node_modules/@browsermcp/mcp/dist/index.js" ]; then
+  if [ -f "$TARGET_HOME/.gemini/config/mcp_config.json" ] && grep -q '"browsermcp"' "$TARGET_HOME/.gemini/config/mcp_config.json" 2>/dev/null; then
+    pass "Optional BrowserMCP" "$TARGET_HOME/.local/share/browsermcp (registered on port 9010)"
+  else
+    warn "Optional BrowserMCP" "Installed at ~/.local/share/browsermcp but missing from ~/.gemini/config/mcp_config.json (re-run setup.sh)"
+  fi
+else
+  warn "Optional BrowserMCP" "Not installed (optional; runs on port 9010 over cssh tunnel)"
+fi
+
 if [ -x "$TARGET_HOME/.local/bin/agy-auth" ]; then
   pass "Optional agy-auth (persistent)" "$TARGET_HOME/.local/bin/agy-auth"
 elif p="$(command -v agy-auth 2>/dev/null)"; then

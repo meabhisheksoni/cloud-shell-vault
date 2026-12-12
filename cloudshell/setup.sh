@@ -122,6 +122,20 @@ if [ "$SKIP_TOOLS" -eq 0 ]; then
     fi
   fi
 
+  BMCP_DIR="$TARGET_HOME/.local/share/browsermcp"
+  if [ ! -f "$BMCP_DIR/node_modules/@browsermcp/mcp/dist/index.js" ] && [ -n "$NVM_BIN" ] && [ -x "$NVM_BIN/node" ] && [ -x "$NVM_BIN/npm" ]; then
+    HOME_FREE_MB="$(df -m "$TARGET_HOME" 2>/dev/null | awk 'NR==2 {print $4}' || echo 0)"
+    if [ "$HOME_FREE_MB" -ge 900 ]; then
+      echo "    Installing @browsermcp/mcp@2.5.0 (zero Chromium, free /home=${HOME_FREE_MB}MB)..."
+      mkdir -p "$BMCP_DIR"
+      unset npm_config_tmp 2>/dev/null || true
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 TMPDIR="/tmp" npm_config_cache="/tmp/npm-cache" \
+        "$NVM_BIN/npm" --prefix "$BMCP_DIR" install --no-save --no-audit --no-fund @browsermcp/mcp@2.5.0 || true
+    else
+      echo "    WARN: /home free < 900MB; skipping @browsermcp/mcp install."
+    fi
+  fi
+
   # Restore pre-setup mcp_config snapshots before Layer 6 merges cleanly
   for mc in "$TARGET_HOME/.gemini/config/mcp_config.json" "$TARGET_HOME/.gemini/antigravity/mcp_config.json"; do
     if [ -f "${mc}.bak-pre-setup-$TS" ]; then
@@ -278,7 +292,7 @@ cp "$SCRIPT_DIR/mcp-gateway/catalog/codebase-memory-mcp.json" "$GW_DEST/catalog/
 chmod +x "$GW_DEST/lazy-mcp-gateway.js" "$GW_DEST/test-gateway.sh"
 
 CBM_BIN="$(command -v codebase-memory-mcp || echo "$TARGET_HOME/.local/bin/codebase-memory-mcp")"
-export TARGET_HOME CBM_BIN SCRIPT_DIR GW_DEST TS
+export TARGET_HOME CBM_BIN SCRIPT_DIR GW_DEST TS NVM_BIN
 python3 - <<'PY'
 import json, os, shutil
 from pathlib import Path
@@ -330,6 +344,17 @@ for cfg_path in targets:
     cur_cbm = servers.get('codebase-memory-mcp')
     if not cur_cbm or 'lazy-mcp-gateway' not in json.dumps(cur_cbm):
         servers['codebase-memory-mcp'] = tpl_mcp['mcpServers']['codebase-memory-mcp']
+
+    bmcp_idx = home / '.local' / 'share' / 'browsermcp' / 'node_modules' / '@browsermcp' / 'mcp' / 'dist' / 'index.js'
+    nvm_bin = os.environ.get('NVM_BIN', '')
+    nvm_node = str(Path(nvm_bin) / 'node') if nvm_bin and (Path(nvm_bin) / 'node').is_file() else (shutil.which('node') or 'node')
+    if bmcp_idx.is_file() and 'browsermcp' not in servers:
+        servers['browsermcp'] = {
+            'command': nvm_node,
+            'args': [bmcp_idx.as_posix(), '--port', '9010'],
+            'disabled': False,
+        }
+
     cfg_path.write_text(json.dumps(cfg, indent=2) + '\n')
 PY
 

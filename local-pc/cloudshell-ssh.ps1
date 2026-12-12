@@ -770,7 +770,11 @@ function csshphone {
 
         [switch]$NoMetro,
 
+        [switch]$NoBrowser,
+
         [int]$MetroPort = 8081,
+
+        [int]$BrowserPort = 9010,
 
         [switch]$List,
 
@@ -785,7 +789,7 @@ function csshphone {
         cssh -List
         return
     }
-    cssh -Target $Target -ForcePhone -Phone:$Phone -NoMetro:$NoMetro -TunnelOnly:$TunnelOnly -SetupVault:$SetupVault -SyncGitHub:$SyncGitHub -Wake:$Wake -MetroPort $MetroPort @ExtraArgs
+    cssh -Target $Target -ForcePhone -Phone:$Phone -NoMetro:$NoMetro -NoBrowser:$NoBrowser -TunnelOnly:$TunnelOnly -SetupVault:$SetupVault -SyncGitHub:$SyncGitHub -Wake:$Wake -MetroPort $MetroPort -BrowserPort $BrowserPort @ExtraArgs
 }
 
 function cssh {
@@ -799,6 +803,8 @@ function cssh {
         [switch]$NoPhone,
 
         [switch]$NoMetro,
+
+        [switch]$NoBrowser,
 
         [switch]$ForcePhone,
 
@@ -815,6 +821,8 @@ function cssh {
         [switch]$Wake,
 
         [int]$MetroPort = 8081,
+
+        [int]$BrowserPort = 9010,
 
         [Parameter(ValueFromRemainingArguments = $true)]
         [string[]]$ExtraArgs
@@ -975,6 +983,15 @@ bash "$VAULT_DIR/setup.sh"
 
     if (-not (Test-LocalTcpPortInUse -Port 9222)) {
         $gcloudArgs += @("--ssh-flag=-L", "--ssh-flag=127.0.0.1:9222:127.0.0.1:9222")
+    }
+
+    if (-not $NoBrowser) {
+        if (-not (Test-LocalTcpPortInUse -Port $BrowserPort)) {
+            $gcloudArgs += @("--ssh-flag=-L", "--ssh-flag=127.0.0.1:${BrowserPort}:127.0.0.1:${BrowserPort}")
+            Write-Host "[BrowserMCP] Chrome Extension bridge :$BrowserPort ready (open fresh agy -> match 6-digit Allow)." -ForegroundColor Green
+        } else {
+            Write-Host "[BrowserMCP] skipped -L :$BrowserPort (already bound on Windows; close conflicting local browsermcp/tunnel or use -BrowserPort)." -ForegroundColor Yellow
+        }
     }
 
     # Always arm ADB (:5037), Metro (:8081), and pc-install (:18999) when adb exists unless -NoPhone,

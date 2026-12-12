@@ -77,7 +77,7 @@ cloud-shell-vault/
    ```
    *(Or: `cssh dev1`).*
 
-On first launch, Google OAuth will open in your default browser. Click **Allow** once, and your terminal will connect natively straight into `username@cloudshell:~$` with zero PuTTY popups and active keep-alive. For Android/Kotlin GitHub Actions offloading across multiple Cloud Shells, double-click `Link-CloudShell.bat` and select option `[2]` (`Set-CloudShellGitHubAuth`) once to store a DPAPI-encrypted token on your PC and sync it silently into every Cloud Shell without ever committing secrets to git.
+On first launch, Google OAuth will open in your default browser. Click **Allow** once, and your terminal will connect natively straight into `username@cloudshell:~$` with zero PuTTY popups, active keep-alive, and automatic loopback forwarding (`ADB :5037`, `Metro :8081`, `Receiver :18999`, `BrowserMCP :9010` for controlling local Windows Chrome cleanly from Cloud Shell `agy`). For Android/Kotlin GitHub Actions offloading across multiple Cloud Shells, double-click `Link-CloudShell.bat` and select option `[2]` (`Set-CloudShellGitHubAuth`) once to store a DPAPI-encrypted token on your PC and sync it silently into every Cloud Shell without ever committing secrets to git.
 
 ---
 
