@@ -11,6 +11,8 @@ param(
     [switch]$Interactive,
     [switch]$SetupGitHub,
     [switch]$SyncGitHub,
+    [switch]$SyncSshConfig,
+    [switch]$Wake,
     [string]$Connect
 )
 
@@ -25,6 +27,7 @@ if ((Test-Path $gcloudBin) -and ($env:Path -notlike "*$gcloudBin*")) {
 $aliasesFile = Join-Path $HOME ".cloudshell-aliases.json"
 $ghTokenFile = Join-Path (Join-Path $HOME ".cloudshell") "gh-token.dpapi"
 $script:LastVaultProvisionOk = $true
+$script:EngineRoot = if ($PSScriptRoot) { $PSScriptRoot } elseif ($PSCommandPath) { Split-Path -Parent $PSCommandPath } else { Join-Path $HOME ".cloudshell" }
 
 # ------------------------------------------------------------------------------
 # 2. Alias Storage Management (Supports Rich Metadata & String Backwards-Compat)
@@ -402,22 +405,26 @@ function Start-CloudShellInteractiveLinker {
     Write-Host "  $probeOneLiner" -ForegroundColor Gray
     Write-Host ""
 
-    # Ensure profile installer has run and keep ~/.cloudshell/cloudshell-ssh.ps1 synced with updates
+    # Ensure profile installer has run and keep ~/.cloudshell/{cloudshell-ssh.ps1,cloudshell-proxy.py} synced with updates
     $permanentScript = Join-Path (Join-Path $HOME ".cloudshell") "cloudshell-ssh.ps1"
     if (-not (Test-Path $permanentScript)) {
         Write-Host "==> Initializing profile environment on this PC..." -ForegroundColor Yellow
         Install-CloudShellProfile
         Write-Host ""
-    } elseif ($PSCommandPath -and ($PSCommandPath -ne $permanentScript)) {
-        try {
-            $srcHash = (Get-FileHash -Path $PSCommandPath -Algorithm SHA256).Hash
-            $dstHash = (Get-FileHash -Path $permanentScript -Algorithm SHA256).Hash
-            if ($srcHash -ne $dstHash) {
-                Copy-Item -Path $PSCommandPath -Destination $permanentScript -Force
-                Write-Host "==> Upgraded installed SSH engine at $permanentScript" -ForegroundColor Green
-            }
-        } catch {}
+    } elseif ($script:EngineRoot -and (Join-Path $script:EngineRoot "cloudshell-ssh.ps1") -ne $permanentScript) {
+        $srcSelf = Join-Path $script:EngineRoot "cloudshell-ssh.ps1"
+        if (Test-Path $srcSelf) {
+            try {
+                $srcHash = (Get-FileHash -Path $srcSelf -Algorithm SHA256).Hash
+                $dstHash = (Get-FileHash -Path $permanentScript -Algorithm SHA256).Hash
+                if ($srcHash -ne $dstHash) {
+                    Copy-Item -Path $srcSelf -Destination $permanentScript -Force
+                    Write-Host "==> Upgraded installed SSH engine at $permanentScript" -ForegroundColor Green
+                }
+            } catch {}
+        }
     }
+    Sync-CloudShellProxyFile -SourceRoot $script:EngineRoot | Out-Null
 
     $rawText = ""
     $clipboardContent = ""
@@ -523,6 +530,7 @@ function Start-CloudShellInteractiveLinker {
         addedAt   = (Get-Date).ToString("yyyy-MM-dd HH:mm:ss")
     }
     Save-CloudShellStorage -AliasesMap $map
+    Sync-CloudShellSshConfig -Quiet
 
     # Define function globally immediately (both cssh<name> and csshphone<name>)
     $funcName = "cssh$shortcut"
@@ -646,6 +654,7 @@ function Add-CloudShellAlias {
         addedAt   = (Get-Date).ToString("yyyy-MM-dd HH:mm:ss")
     }
     Save-CloudShellStorage -AliasesMap $map
+    Sync-CloudShellSshConfig -Quiet
 
     $funcName = "cssh$Alias"
     Register-SingleCloudShellShortcut -ShortcutName $Alias -AliasKey $Alias
@@ -663,6 +672,7 @@ function Remove-CloudShellAlias {
         $email = if ($entry.email) { $entry.email } else { $entry }
         $map.Remove($Alias)
         Save-CloudShellStorage -AliasesMap $map
+        Sync-CloudShellSshConfig -Quiet
         $funcName = "cssh$Alias"
         Remove-Item -Path "Function:global:$funcName" -Force -ErrorAction SilentlyContinue
         Remove-Item -Path "Function:global:csshphone$Alias" -Force -ErrorAction SilentlyContinue
@@ -752,6 +762,10 @@ function csshphone {
 
         [switch]$SyncGitHub,
 
+        [switch]$SyncSshConfig,
+
+        [switch]$Wake,
+
         [switch]$Phone,
 
         [switch]$NoMetro,
@@ -763,11 +777,15 @@ function csshphone {
         [Parameter(ValueFromRemainingArguments = $true)]
         [string[]]$ExtraArgs
     )
+    if ($SyncSshConfig) {
+        Sync-CloudShellSshConfig -QueryOnline
+        return
+    }
     if ($List -or (-not $Target)) {
         cssh -List
         return
     }
-    cssh -Target $Target -ForcePhone -Phone:$Phone -NoMetro:$NoMetro -TunnelOnly:$TunnelOnly -SetupVault:$SetupVault -SyncGitHub:$SyncGitHub -MetroPort $MetroPort @ExtraArgs
+    cssh -Target $Target -ForcePhone -Phone:$Phone -NoMetro:$NoMetro -TunnelOnly:$TunnelOnly -SetupVault:$SetupVault -SyncGitHub:$SyncGitHub -Wake:$Wake -MetroPort $MetroPort @ExtraArgs
 }
 
 function cssh {
@@ -792,11 +810,20 @@ function cssh {
 
         [switch]$SyncGitHub,
 
+        [switch]$SyncSshConfig,
+
+        [switch]$Wake,
+
         [int]$MetroPort = 8081,
 
         [Parameter(ValueFromRemainingArguments = $true)]
         [string[]]$ExtraArgs
     )
+
+    if ($SyncSshConfig) {
+        Sync-CloudShellSshConfig -QueryOnline
+        return
+    }
 
     if ($List -or (-not $Target)) {
         Get-CloudShellAlias
@@ -899,6 +926,26 @@ bash "$VAULT_DIR/setup.sh"
             if (-not (Set-CloudShellGitHubAuth)) { return }
         }
         Sync-CloudShellGitHubAuth -Account $account -AliasKey $resolvedAliasKey | Out-Null
+        return
+    }
+
+    if ($Wake) {
+        $proxyPy = Sync-CloudShellProxyFile -SourceRoot $script:EngineRoot
+        $pyInfo = Get-CloudSdkPythonInfo
+        if (-not $proxyPy -or -not $pyInfo.python) {
+            Write-Warning "Cloud SDK Python or cloudshell-proxy.py not found. Re-run Install-CloudShellProfile."
+            return
+        }
+        Write-Host "==> Waking Cloud Shell [$account] & registering SSH key for OpenSSH / herdr-app..." -ForegroundColor Cyan
+        $wakeOut = (& $pyInfo.python -S -u $proxyPy --wake --account $account --sdk-root $pyInfo.sdkRoot 2>&1)
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning ("Wake failed: " + ($wakeOut -join " "))
+            return
+        }
+        Sync-CloudShellSshConfig -Quiet
+        $sshHostAlias = if ($resolvedAliasKey) { "cssh" + ($resolvedAliasKey -replace '^(c?ssh)', '') } else { "cssh" }
+        Write-Host "[OK] $wakeOut" -ForegroundColor Green
+        Write-Host "[OK] Ready for herdr-app -> Add a machine ($sshHostAlias) or 'ssh $sshHostAlias'." -ForegroundColor Green
         return
     }
 
@@ -1074,6 +1121,196 @@ function pc-sync-skill {
 }
 
 # ------------------------------------------------------------------------------
+# 6c. OpenSSH Config & WebSocket Proxy Bridge Sync (herdr-app / VS Code / Zed)
+# ------------------------------------------------------------------------------
+function Write-Utf8NoBomFile {
+    param(
+        [Parameter(Mandatory = $true)][string]$Path,
+        [Parameter(Mandatory = $true)][string]$Content
+    )
+    $parent = Split-Path -Parent $Path
+    if ($parent -and (-not (Test-Path $parent))) {
+        New-Item -ItemType Directory -Path $parent -Force | Out-Null
+    }
+    $normalized = ($Content -replace "`r`n", "`n") -replace "`r", "`n"
+    [System.IO.File]::WriteAllText($Path, $normalized, (New-Object System.Text.UTF8Encoding($false)))
+}
+
+function Get-CloudSdkPythonInfo {
+    $sdkRoot = ""
+    $gcloudCmd = Get-Command gcloud -ErrorAction SilentlyContinue
+    if ($env:CLOUDSDK_ROOT_DIR -and (Test-Path (Join-Path $env:CLOUDSDK_ROOT_DIR "lib"))) {
+        $sdkRoot = $env:CLOUDSDK_ROOT_DIR
+    } elseif (Test-Path "$env:LOCALAPPDATA\Google\Cloud SDK\google-cloud-sdk\lib") {
+        $sdkRoot = "$env:LOCALAPPDATA\Google\Cloud SDK\google-cloud-sdk"
+    } elseif ($gcloudCmd -and $gcloudCmd.Source) {
+        $candidate = Split-Path -Parent (Split-Path -Parent $gcloudCmd.Source)
+        if (Test-Path (Join-Path $candidate "lib")) { $sdkRoot = $candidate }
+    }
+
+    $pyExe = ""
+    if ($sdkRoot) {
+        $bundled = Join-Path $sdkRoot "platform\bundledpython\python.exe"
+        if (Test-Path $bundled) { $pyExe = $bundled }
+    }
+    if (-not $pyExe -and $env:CLOUDSDK_PYTHON -and (Test-Path $env:CLOUDSDK_PYTHON)) {
+        $pyExe = $env:CLOUDSDK_PYTHON
+    }
+    if (-not $pyExe) {
+        $sysPy = Get-Command python, python3 -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($sysPy) { $pyExe = $sysPy.Source }
+    }
+    return @{ python = $pyExe; sdkRoot = $sdkRoot }
+}
+
+function Sync-CloudShellProxyFile {
+    param([string]$SourceRoot = "")
+    $permDir = Join-Path $HOME ".cloudshell"
+    if (-not (Test-Path $permDir)) { New-Item -ItemType Directory -Path $permDir -Force | Out-Null }
+    $dst = Join-Path $permDir "cloudshell-proxy.py"
+
+    $candidates = @()
+    if ($SourceRoot) { $candidates += (Join-Path $SourceRoot "cloudshell-proxy.py") }
+    if ($script:EngineRoot) { $candidates += (Join-Path $script:EngineRoot "cloudshell-proxy.py") }
+
+    foreach ($src in $candidates) {
+        if ($src -and (Test-Path $src) -and ($src -ne $dst)) {
+            try {
+                $copyNeeded = (-not (Test-Path $dst)) -or ((Get-FileHash -Path $src -Algorithm SHA256).Hash -ne (Get-FileHash -Path $dst -Algorithm SHA256).Hash)
+                if ($copyNeeded) {
+                    Copy-Item -Path $src -Destination $dst -Force
+                }
+            } catch {}
+            break
+        }
+    }
+    if (Test-Path $dst) { return $dst }
+    return $null
+}
+
+function Resolve-CloudShellLinuxUser {
+    param(
+        [string]$StoredUser,
+        [string]$Email,
+        [hashtable]$PyInfo,
+        [string]$ProxyScript,
+        [switch]$QueryOnline
+    )
+    if ($StoredUser -and $StoredUser.Trim()) {
+        return @{ user = $StoredUser.Trim(); fromApi = $false }
+    }
+    if ($QueryOnline -and $Email -and $ProxyScript -and $PyInfo.python) {
+        try {
+            $res = (& $PyInfo.python -S -u $ProxyScript --resolve-user --account $Email --sdk-root $PyInfo.sdkRoot 2>$null | Select-Object -First 1)
+            if ($LASTEXITCODE -eq 0 -and $res -and $res.Trim()) {
+                return @{ user = $res.Trim(); fromApi = $true }
+            }
+        } catch {}
+    }
+    if ($Email -and $Email.Contains("@")) {
+        $localPart = ($Email.Split("@")[0].ToLower() -replace '[^a-z0-9_]', '')
+        if ($localPart) { return @{ user = $localPart; fromApi = $false } }
+    }
+    return @{ user = "user"; fromApi = $false }
+}
+
+function Sync-CloudShellSshConfig {
+    [CmdletBinding()]
+    param(
+        [switch]$QueryOnline,
+        [switch]$Quiet
+    )
+
+    $sshDir = Join-Path $HOME ".ssh"
+    if (-not (Test-Path $sshDir)) { New-Item -ItemType Directory -Path $sshDir -Force | Out-Null }
+
+    $proxyPath = Sync-CloudShellProxyFile -SourceRoot $script:EngineRoot
+    $pyInfo = Get-CloudSdkPythonInfo
+    if (-not $proxyPath -or -not $pyInfo.python) {
+        if (-not $Quiet) {
+            Write-Warning "Skipping SSH ProxyCommand sync: missing cloudshell-proxy.py or Cloud SDK Python."
+        }
+        return
+    }
+
+    $map = Get-CloudShellStorage
+    $mapDirty = $false
+    $identityFile = Join-Path $sshDir "google_compute_engine"
+    $hostsFile = Join-Path $sshDir "cloudshell_hosts.conf"
+
+    $lines = @(
+        "# Managed automatically by cloudshell-ssh.ps1 (do not edit manually)",
+        "# Enables OpenSSH, herdr-app (Add a machine -> From your ssh config), VS Code & Cursor.",
+        ""
+    )
+
+    foreach ($k in @($map.Keys | Sort-Object)) {
+        $entry = $map[$k]
+        $email = if ($entry.email) { [string]$entry.email } else { [string]$entry }
+        if (-not $email) { continue }
+
+        $cleanKey = $k -replace '^(c?ssh)', ''
+        if (-not $cleanKey) { $cleanKey = $k }
+        $hostAlias = "cssh$cleanKey"
+
+        $storedUser = if ($entry -is [hashtable] -and $entry.linuxUser) { [string]$entry.linuxUser } else { "" }
+        $resolved = Resolve-CloudShellLinuxUser -StoredUser $storedUser -Email $email -PyInfo $pyInfo -ProxyScript $proxyPath -QueryOnline:$QueryOnline
+        $linuxUser = $resolved.user
+        if ($resolved.fromApi -and ($entry -is [hashtable]) -and (-not $storedUser)) {
+            $entry.linuxUser = $linuxUser
+            $mapDirty = $true
+        }
+
+        $proxyCmd = "`"$($pyInfo.python)`" -S -u `"$proxyPath`" --account $email"
+        if ($pyInfo.sdkRoot) {
+            $proxyCmd += " --sdk-root `"$($pyInfo.sdkRoot)`""
+        }
+
+        $lines += "Host $hostAlias"
+        $lines += "    User $linuxUser"
+        $lines += "    HostName cs-$cleanKey.cloudshell.local"
+        $lines += "    IdentityFile `"$identityFile`""
+        $lines += "    IdentitiesOnly yes"
+        $lines += "    PreferredAuthentications publickey,password"
+        $lines += "    StrictHostKeyChecking no"
+        $lines += "    UserKnownHostsFile /dev/null"
+        $lines += "    BatchMode yes"
+        $lines += "    ClearAllForwardings yes"
+        $lines += "    ServerAliveInterval 15"
+        $lines += "    ServerAliveCountMax 4"
+        $lines += "    ProxyCommand $proxyCmd"
+        $lines += ""
+    }
+
+    if ($mapDirty) {
+        Save-CloudShellStorage -AliasesMap $map
+    }
+
+    Write-Utf8NoBomFile -Path $hostsFile -Content ($lines -join "`n")
+
+    $sshConfigFile = Join-Path $sshDir "config"
+    $existingCfg = if (Test-Path $sshConfigFile) { [System.IO.File]::ReadAllText($sshConfigFile) } else { "" }
+    $includeLine = "Include cloudshell_hosts.conf"
+    if ($existingCfg -notmatch '(?mi)^\s*Include\s+["'']?cloudshell_hosts\.conf["'']?\s*$') {
+        $newCfg = if ($existingCfg.Trim().Length -gt 0) {
+            "$includeLine`n`n" + $existingCfg.TrimStart("`r", "`n", [char]0xFEFF)
+        } else {
+            "$includeLine`n"
+        }
+        Write-Utf8NoBomFile -Path $sshConfigFile -Content $newCfg
+        if (-not $Quiet) {
+            Write-Host "  [+] Added '$includeLine' at top of ~/.ssh/config (BOM-free UTF-8)" -ForegroundColor Green
+        }
+    } elseif ($existingCfg.Length -gt 0 -and [int]$existingCfg[0] -eq 0xFEFF) {
+        Write-Utf8NoBomFile -Path $sshConfigFile -Content $existingCfg.TrimStart([char]0xFEFF)
+    }
+
+    if (-not $Quiet) {
+        Write-Host "  [+] Synced $($map.Count) Cloud Shell host(s) into $hostsFile (ready for herdr-app)." -ForegroundColor Green
+    }
+}
+
+# ------------------------------------------------------------------------------
 # 7. Profile Auto-Installer (Install-CloudShellProfile)
 # ------------------------------------------------------------------------------
 function Install-CloudShellProfile {
@@ -1099,24 +1336,29 @@ function Install-CloudShellProfile {
 
     $existingSshConfig = ""
     if (Test-Path $sshConfigFile) {
-        $existingSshConfig = Get-Content -Path $sshConfigFile -Raw
+        $existingSshConfig = [System.IO.File]::ReadAllText($sshConfigFile)
     }
     if ($existingSshConfig -notmatch "Host localhost 127\.0\.0\.1") {
-        Add-Content -Path $sshConfigFile -Value $sshKeepAliveBlock -Encoding UTF8
+        $updatedCfg = if ($existingSshConfig) { $existingSshConfig.TrimEnd("`r", "`n") + "`n" + $sshKeepAliveBlock.TrimStart("`n") } else { $sshKeepAliveBlock.TrimStart("`n") }
+        Write-Utf8NoBomFile -Path $sshConfigFile -Content $updatedCfg
         Write-Host "  [+] Injected keep-alive configuration into ~/.ssh/config" -ForegroundColor Green
     } else {
         Write-Host "  [+] Keep-alive configuration already present in ~/.ssh/config" -ForegroundColor Green
     }
 
-    # 3. Permanent storage directory for script
+    # 3. Permanent storage directory for script + OpenSSH ProxyCommand bridge
     $permanentDir = Join-Path $HOME ".cloudshell"
     if (-not (Test-Path $permanentDir)) { New-Item -ItemType Directory -Path $permanentDir -Force | Out-Null }
     $permanentScript = Join-Path $permanentDir "cloudshell-ssh.ps1"
 
-    $currentScript = $PSCommandPath
-    if ($currentScript -and (Test-Path $currentScript)) {
+    $currentScript = if ($script:EngineRoot) { Join-Path $script:EngineRoot "cloudshell-ssh.ps1" } else { "" }
+    if ($currentScript -and (Test-Path $currentScript) -and ($currentScript -ne $permanentScript)) {
         Copy-Item -Path $currentScript -Destination $permanentScript -Force
         Write-Host "  [+] Installed helper script to: $permanentScript" -ForegroundColor Green
+    }
+    $installedProxy = Sync-CloudShellProxyFile -SourceRoot $script:EngineRoot
+    if ($installedProxy) {
+        Write-Host "  [+] Installed OpenSSH WebSocket bridge to: $installedProxy" -ForegroundColor Green
     }
 
     # 4. Dual-Profile Injection (PS7 and Windows PowerShell 5.1)
@@ -1143,7 +1385,8 @@ function Install-CloudShellProfile {
         }
     }
 
-    # Register shortcuts immediately
+    # Generate BOM-free OpenSSH host entries & register shortcuts immediately
+    Sync-CloudShellSshConfig
     Register-CloudShellDynamicShortcuts
     Write-Host "==================================================================" -ForegroundColor Green
     Write-Host "[OK] INSTALLATION COMPLETE! Google Cloud Shell SSH shortcuts are active." -ForegroundColor Green
@@ -1161,6 +1404,8 @@ if ($Install) {
     Install-CloudShellProfile
 } elseif ($Interactive) {
     Start-CloudShellInteractiveLinker
+} elseif ($SyncSshConfig) {
+    Sync-CloudShellSshConfig -QueryOnline
 } elseif ($SetupGitHub) {
     Set-CloudShellGitHubAuth -Force -SyncAll:$SyncGitHub
 } elseif ($SyncGitHub) {
@@ -1172,5 +1417,5 @@ if ($Install) {
 } elseif ($List) {
     Get-CloudShellAlias
 } elseif ($Connect) {
-    cssh $Connect
+    cssh -Target $Connect -Wake:$Wake
 }

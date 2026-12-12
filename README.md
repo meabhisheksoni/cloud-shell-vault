@@ -35,6 +35,7 @@ cloud-shell-vault/
 │
 ├── local-pc/                              # 💻 LOCAL WINDOWS PC CLIENT
 │   ├── cloudshell-ssh.ps1                 # Master PowerShell SSH engine, alias manager & shortcut creator
+│   ├── cloudshell-proxy.py                # Binary-safe OpenSSH ProxyCommand WebSocket bridge (herdr-app / IDE Remote-SSH)
 │   └── Link-CloudShell.bat                # 1-Click double-clickable linker for non-tech users
 │
 ├── Link-CloudShell.bat                    # 🖱️ Root 1-click double-clickable shortcut linker

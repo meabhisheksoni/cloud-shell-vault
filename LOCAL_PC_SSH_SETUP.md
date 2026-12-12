@@ -73,6 +73,8 @@ On first launch, your browser will open once for Google OAuth approval. Approve 
 | **Provision vault remotely** | `cssh dev1 -SetupVault` *(installs `cloud-shell-vault` + skills and auto-syncs saved 1-time GitHub token)* |
 | **1-time GitHub auto-auth (PC)** | `Set-CloudShellGitHubAuth` or double-click `Link-CloudShell.bat` option `[2]` *(DPAPI-encrypted locally; zero repeated `gh auth login`)* |
 | **Sync GitHub auth to shell** | `cssh dev1 -SyncGitHub` *(pushes saved 1-time GitHub token into `dev1` CLI/git without committing secrets to git)* |
+| **Pre-warm Cloud Shell VM** | `csshdev1 -Wake` *(boots stopped Cloud Shell VM & pushes `~/.ssh/google_compute_engine` before clicking Add in `herdr-app`)* |
+| **Sync `~/.ssh/cloudshell_hosts.conf`** | `cssh -SyncSshConfig` *(regenerates BOM-free OpenSSH `ProxyCommand` stanzas for `herdr-app`, VS Code & Cursor)* |
 | **Direct email connect** | `cssh user@example.com` |
 
 ---
@@ -114,3 +116,17 @@ Format:
 - Disconnecting closes the local tunnel.
 - Google's backend detects idle state and terminates the VM after 20 minutes, freezing quota usage.
 - All persistent storage in `$HOME` (up to 5 GB) remains intact across sessions.
+
+---
+
+## 🖥️ Connecting from `herdr-app` Desktop (`Settings -> Machines -> Add a machine`)
+
+`cloudshell-ssh.ps1` automatically bundles `local-pc/cloudshell-proxy.py` and writes BOM-free OpenSSH host entries into `%USERPROFILE%\.ssh\cloudshell_hosts.conf` (`included at the top of ~/.ssh/config` above `Host *` with `ClearAllForwardings yes`).
+
+1. If your target Cloud Shell VM is stopped, pre-warm it first (since `hc.exe` enforces a `20 s` handshake timeout while cold Cloud Shell VMs boot in `25–50 s`):
+   ```powershell
+   csshdev1 -Wake
+   ```
+2. Open **`herdr-app`** -> **Settings** -> **Machines** -> **Add a machine**.
+3. Under **From your ssh config**, click **Add** next to `csshdev1` (`or ssh csshdev1` / VS Code Remote-SSH / Cursor).
+4. **Quota & Phone Bridge Note:** While `csshdev1` stays connected inside `herdr-app`, keep-alive pings prevent Cloud Shell idle shutdown (`consuming 50h/week quota`); remove (`hc machine rm csshdev1`) or close `herdr-app` when idle. Keep USB ADB (`:5037`) running via `csshdev1` or `csshphonedev1 -TunnelOnly` whenever deploying APKs to your phone.

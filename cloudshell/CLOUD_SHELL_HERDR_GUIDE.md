@@ -59,3 +59,9 @@ After running `setup.sh`, verify on live Cloud Shell once that file fallback cre
 agy-auth list
 python3 ~/.gemini/config/plugins/reload-auth/reload_auth.py
 ```
+
+---
+
+## 7. Connecting from Windows `herdr-app` Desktop (`Settings -> Machines`)
+
+Windows `cloudshell-ssh.ps1` syncs every Cloud Shell alias (`cssh<name>`) into `~/.ssh/cloudshell_hosts.conf` backed by `local-pc/cloudshell-proxy.py` (`Google Cloud SDK WebSocket stdio bridge`). Run `cssh<name> -Wake` if cold, then open `herdr-app` -> **Settings -> Machines -> Add a machine** and click **Add** next to `cssh<name>` (`connects directly over SSH to ~/.local/bin/herdr-core connect`; disconnect or `hc machine rm cssh<name>` when idle to freeze your `50h/week` Cloud Shell quota).
