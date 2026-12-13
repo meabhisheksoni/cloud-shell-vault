@@ -163,3 +163,14 @@ When the user requests multiple parallel terminals, delegates multi-feature task
 - Prefer native **`herdr`** (`0.9.5+` Option A tabs inside the active workspace via `herdr tab create` + `herdr agent start --kind agy` + `herdr agent prompt` so all workers appear live in top tabs and bottom-left `agents` sidebar; run `herdr` socket commands with `BypassSandbox: true` whenever sandbox denies `~/.config/herdr/herdr.sock` and never trust `herdr status` exit code alone without `grep "status: running"`), falling back to headless **`hc`** (`herdr-core`) only when no `herdr` server is running (`NEVER GUI herdr-app, NEVER treehouse, NEVER CRG`).
 - Let parallel coding scale dynamically via Turn-1 `MEM_AVAIL_MB` safety math (`MAX_SAFE = floor((MEM_AVAIL_MB - 400) / 400)`; `5-15` workers on `7.8 GB` RAM, falling back to single Track 0 when `< 800 MB` free RAM).
 - Never run raw concurrent `npm test` / `npx jest` across workers; verify via `cloud_verify.sh` sequentially `1` worktree at a time (or offload via GitHub Actions automatically via `cs-heavy-guard`), and close finished worker tabs right after verifying their `orch/` branch to keep free RAM/CPU high.
+
+---
+
+<!-- browser-playbooks:start -->
+## 9. Browser Automation (`agent-browser` + `playwright-skill`), Site Playbooks & Vault Sync
+When automating websites (LinkedIn, X/Twitter, draw.io, Excalidraw, Amazon, etc.) via local Chrome CDP (`127.0.0.1:9222`) or Cloud Shell Chromium (`PLAYWRIGHT_BROWSERS_PATH=/tmp/pw-browsers`):
+- **Tool Split:** Use `agent-browser --cdp 9222` (`snapshot -i` `@eN` refs) for standard browsing, logins, forms, and social posts; use `playwright-skill` (`lib/fast-cdp.js` `Input.insertText` + pipelined CDP) for canvas drawing, drag-and-drop, or multi-step batch scripts over high-RTT SSH tunnels.
+- **Playbook First:** Before interacting with any site, check `~/.gemini/config/skills/playwright-skill/playbooks/` (`<site>.md` and `<site>.js`) and reuse verified selectors/traps first.
+- **Explore Cleanly:** On unfamiliar UIs, inspect visible controls first (`probeVisibleUI(page)` filtering `offsetParent !== null`, or `agent-browser --cdp 9222 snapshot -i`) instead of firing blind selectors that risk `30s` timeouts on hidden duplicates or `aria-label` elements.
+- **Self-Improve & Sync to GitHub:** After mastering a new site or fixing a changed selector, record sanitized technical recipes/traps (NEVER cookies, tokens, passwords, or PII) in `~/.gemini/config/skills/playwright-skill/playbooks/<site>.md` (and optional `.js`), mirror into `~/cloud-shell-vault/cloudshell/skills/playwright-skill/playbooks/`, verify with `bash ~/cloud-shell-vault/cloudshell/doctor.sh`, and push to GitHub (`cloud-shell-vault`). Never bypass CAPTCHAs or bot gates.
+<!-- browser-playbooks:end -->

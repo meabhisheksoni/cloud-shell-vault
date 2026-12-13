@@ -525,6 +525,14 @@ if rc_path.exists():
     rc_txt = re.sub(r'(?m)^alias agy=.*\n?', '', rc_txt)
     rc_path.write_text(rc_txt, encoding='utf-8')
 upsert(rc_path, '# >>> CLOUD-SHELL-VAULT-SHELL >>>', '# <<< CLOUD-SHELL-VAULT-SHELL <<<', rc_block)
+
+# Also inject global browser-playbooks directive into ~/.gemini/GEMINI.md without disturbing CBM or other global rules
+vault_gemini = Path(os.environ['SCRIPT_DIR']) / 'GEMINI.md'
+if vault_gemini.exists():
+    bp_m = re.search(r'<!-- browser-playbooks:start -->.*?<!-- browser-playbooks:end -->', vault_gemini.read_text(encoding='utf-8'), re.S)
+    if bp_m:
+        (home / '.gemini').mkdir(parents=True, exist_ok=True)
+        upsert(home / '.gemini' / 'GEMINI.md', '<!-- browser-playbooks:start -->', '<!-- browser-playbooks:end -->', bp_m.group(0))
 PY
 
 pkill -f cs-heartbeat 2>/dev/null || true

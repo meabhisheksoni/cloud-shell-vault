@@ -178,6 +178,19 @@ const browser = await chromium.connectOverCDP('http://127.0.0.1:9222');
 const page = browser.contexts()[0].pages()[0];
 ```
 
+### Low-Latency Remote CDP Mode (`lib/fast-cdp.js`)
+
+Over SSH tunnels (`~150-220 ms` RTT), avoid `page.keyboard.type()` and multi-step `page.mouse.move({ steps })`, which multiply network round-trips per keystroke/pixel.
+Instead, reuse an existing matching tab via `connectCdpPage()` and use `lib/fast-cdp.js` (`cdp.send('Input.insertText')` + `Promise.all` pipelined `Input.dispatchMouseEvent` in `fastStroke` and `fastText`, plus `probeVisibleUI` for instant visible DOM recon).
+
+### Site Playbooks & Self-Learning Workflow (`playbooks/`)
+
+Before automating any web app (`draw.io`, `excalidraw.com`, `amazon.in`, etc.), follow this 3-step loop:
+
+1. **Check `$SKILL_DIR/playbooks/` first:** Read matching `<site>.md` and import `<site>.js` if present (`drawio.js`, `excalidraw.js`, `amazon-in.md`) instead of rediscovering selectors from scratch.
+2. **Scout unfamiliar UIs cleanly:** Run `probeVisibleUI(page)` from `lib/fast-cdp.js` (filtering `el.offsetParent !== null` and `rect.width > 4`) instead of firing blind Playwright locators that risk `30s` timeouts on hidden duplicates or `aria-label`-only buttons.
+3. **Persist new findings (or self-heal):** After solving a new site or fixing a broken selector when the site UI changes, save/update `$SKILL_DIR/playbooks/<site>.md` (and `<site>.js` for reusable UI primitives) so future sessions execute on the first try.
+
 This reuses cookies and extensions in that session. Do not use it for secrets
 unless the user explicitly asks; a connected browser has the user's access.
 

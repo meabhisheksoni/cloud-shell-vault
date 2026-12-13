@@ -49,3 +49,11 @@ Run `agent-browser skills list` to see everything available on the installed ver
 - Accessibility-tree snapshots with element refs for reliable interaction
 - Sessions, authentication vault, state persistence, video recording
 - Specialized skills for Electron apps, Slack, exploratory testing, cloud providers
+
+## Local PC Chrome (:9222), Low Latency & Shared Playbooks
+
+When running inside Google Cloud Shell or automated workflows:
+
+1. **Drive local Windows Chrome over SSH tunnel:** Pass `--cdp 9222` (`agent-browser --cdp 9222 snapshot -i`, `click @eN`, `fill @eN`) instead of launching heavyweight local Chromium when the user's `-R 9222:127.0.0.1:9222` bridge is up. Set `PLAYWRIGHT_BROWSERS_PATH=/tmp/pw-browsers` whenever headless local Chromium is needed so `/home` stays lean.
+2. **Consult shared site playbooks first:** Read `$HOME/.gemini/config/skills/playwright-skill/playbooks/<site>.md` before automating complex or previously solved sites (`drawio.md`, `excalidraw.md`, `amazon-in.md`) to avoid known DOM traps (`aria-label` selectors, hidden duplicate nodes, CAPTCHA gates).
+3. **Pair with `playwright-skill` (`lib/fast-cdp.js`):** Hand off pixel canvas strokes, drag-and-drop, or batched keystrokes over high-RTT tunnels to `playwright-skill`, and record newly discovered website recipes back into `playbooks/` so both tools get faster on every repeat visit.

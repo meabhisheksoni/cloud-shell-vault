@@ -133,6 +133,8 @@ req_files=(
   "$TARGET_HOME/.gemini/config/skills/ui-ux-pro-max/SKILL.md"
   "$TARGET_HOME/.gemini/config/skills/agent-browser/SKILL.md"
   "$TARGET_HOME/.gemini/config/skills/playwright-skill/run.js"
+  "$TARGET_HOME/.gemini/config/skills/playwright-skill/lib/fast-cdp.js"
+  "$TARGET_HOME/.gemini/config/skills/playwright-skill/playbooks/drawio.js"
   "$TARGET_HOME/.agents/skills/codebase-memory/SKILL.md"
   "$TARGET_HOME/.gemini/agents/codebase-memory.md"
   "$TARGET_HOME/.gemini/config/plugins/reload-auth/reload_auth.py"
