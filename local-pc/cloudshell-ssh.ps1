@@ -767,25 +767,22 @@ function Find-ChromeExecutable {
 
 function Test-ChromeCdpEndpoint {
     param([int]$Port)
-    $client = $null
     try {
-        $client = New-Object System.Net.Sockets.TcpClient
-        $ar = $client.BeginConnect('127.0.0.1', $Port, $null, $null)
-        if (-not $ar.AsyncWaitHandle.WaitOne(400)) { return $false }
-        $client.EndConnect($ar)
-        $client.ReceiveTimeout = 600
-        $client.SendTimeout = 600
-        $stream = $client.GetStream()
-        $req = [System.Text.Encoding]::ASCII.GetBytes("GET /json/version HTTP/1.0`r`nHost: 127.0.0.1`r`nConnection: close`r`n`r`n")
-        $stream.Write($req, 0, $req.Length)
-        $stream.Flush()
-        $reader = New-Object System.IO.StreamReader($stream)
-        $body = $reader.ReadToEnd()
-        return ($body -match 'webSocketDebuggerUrl')
+        $req = [System.Net.HttpWebRequest]::Create("http://127.0.0.1:$Port/json/version")
+        $req.Method = "GET"
+        $req.Proxy = $null
+        $req.Timeout = 700
+        $req.ReadWriteTimeout = 700
+        $resp = $req.GetResponse()
+        try {
+            $reader = New-Object System.IO.StreamReader($resp.GetResponseStream())
+            $body = $reader.ReadToEnd()
+            return ($body -match 'webSocketDebuggerUrl')
+        } finally {
+            $resp.Close()
+        }
     } catch {
         return $false
-    } finally {
-        if ($client) { try { $client.Close() } catch {} }
     }
 }
 
