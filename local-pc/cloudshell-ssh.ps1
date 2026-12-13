@@ -13,6 +13,7 @@ param(
     [switch]$SyncGitHub,
     [switch]$SyncSshConfig,
     [switch]$Wake,
+    [switch]$ChromeDebug,
     [string]$Connect
 )
 
@@ -750,6 +751,51 @@ function Test-LocalTcpPortInUse {
     }
 }
 
+function Find-ChromeExecutable {
+    $candidates = @(
+        "C:\Program Files\Google\Chrome\Application\chrome.exe",
+        "C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        (Join-Path $env:LOCALAPPDATA "Google\Chrome\Application\chrome.exe")
+    )
+    foreach ($p in $candidates) {
+        if ($p -and (Test-Path $p)) { return $p }
+    }
+    $cmd = Get-Command chrome, chrome.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($cmd -and $cmd.Source) { return $cmd.Source }
+    return $null
+}
+
+function Start-CloudShellChromeDebug {
+    param([int]$Port = 9222)
+    if (Test-LocalTcpPortInUse -Port $Port) {
+        Write-Host "[Chrome CDP] Debug browser already listening on 127.0.0.1:$Port" -ForegroundColor Green
+        return $true
+    }
+    $chromeExe = Find-ChromeExecutable
+    if (-not $chromeExe) {
+        Write-Warning "Chrome executable not found. Start Chrome manually with --remote-debugging-port=$Port --remote-debugging-address=127.0.0.1 --user-data-dir=C:\chrome-agent-profile"
+        return $false
+    }
+    $profileDir = Join-Path (Join-Path $env:LOCALAPPDATA "CloudShell") "chrome-agent-profile"
+    if (-not (Test-Path $profileDir)) { New-Item -ItemType Directory -Path $profileDir -Force | Out-Null }
+    Start-Process -FilePath $chromeExe -ArgumentList @(
+        "--remote-debugging-port=$Port",
+        "--remote-debugging-address=127.0.0.1",
+        "--user-data-dir=`"$profileDir`"",
+        "--no-first-run",
+        "--no-default-browser-check"
+    ) | Out-Null
+    for ($i = 0; $i -lt 20; $i++) {
+        Start-Sleep -Milliseconds 250
+        if (Test-LocalTcpPortInUse -Port $Port) {
+            Write-Host "[Chrome CDP] Launched isolated Chrome debug profile on 127.0.0.1:$Port" -ForegroundColor Green
+            return $true
+        }
+    }
+    Write-Warning "Chrome launched but 127.0.0.1:$Port did not start listening yet; close conflicting debug Chrome windows if needed."
+    return $false
+}
+
 function csshphone {
     [CmdletBinding()]
     param(
@@ -772,9 +818,15 @@ function csshphone {
 
         [switch]$NoBrowser,
 
+        [switch]$NoCdp,
+
+        [switch]$ChromeDebug,
+
         [int]$MetroPort = 8081,
 
         [int]$BrowserPort = 9010,
+
+        [int]$CdpPort = 9222,
 
         [switch]$List,
 
@@ -789,7 +841,7 @@ function csshphone {
         cssh -List
         return
     }
-    cssh -Target $Target -ForcePhone -Phone:$Phone -NoMetro:$NoMetro -NoBrowser:$NoBrowser -TunnelOnly:$TunnelOnly -SetupVault:$SetupVault -SyncGitHub:$SyncGitHub -Wake:$Wake -MetroPort $MetroPort -BrowserPort $BrowserPort @ExtraArgs
+    cssh -Target $Target -ForcePhone -Phone:$Phone -NoMetro:$NoMetro -NoBrowser:$NoBrowser -NoCdp:$NoCdp -ChromeDebug:$ChromeDebug -TunnelOnly:$TunnelOnly -SetupVault:$SetupVault -SyncGitHub:$SyncGitHub -Wake:$Wake -MetroPort $MetroPort -BrowserPort $BrowserPort -CdpPort $CdpPort @ExtraArgs
 }
 
 function cssh {
@@ -805,6 +857,10 @@ function cssh {
         [switch]$NoMetro,
 
         [switch]$NoBrowser,
+
+        [switch]$NoCdp,
+
+        [switch]$ChromeDebug,
 
         [switch]$ForcePhone,
 
@@ -823,6 +879,8 @@ function cssh {
         [int]$MetroPort = 8081,
 
         [int]$BrowserPort = 9010,
+
+        [int]$CdpPort = 9222,
 
         [Parameter(ValueFromRemainingArguments = $true)]
         [string[]]$ExtraArgs
@@ -972,6 +1030,10 @@ bash "$VAULT_DIR/setup.sh"
         Start-PhoneReceiver -Background
     }
 
+    if ($ChromeDebug -and (-not ($ExtraArgs -contains '--dry-run'))) {
+        Start-CloudShellChromeDebug -Port $CdpPort | Out-Null
+    }
+
     $gcloudArgs = @(
         "--authorize-session",
         "--account=$account",
@@ -981,8 +1043,13 @@ bash "$VAULT_DIR/setup.sh"
         "--ssh-flag=-o", "--ssh-flag=UserKnownHostsFile=/dev/null"
     )
 
-    if (-not (Test-LocalTcpPortInUse -Port 9222)) {
-        $gcloudArgs += @("--ssh-flag=-L", "--ssh-flag=127.0.0.1:9222:127.0.0.1:9222")
+    if (-not $NoCdp) {
+        $gcloudArgs += @("--ssh-flag=-R", "--ssh-flag=127.0.0.1:${CdpPort}:127.0.0.1:${CdpPort}")
+        if (Test-LocalTcpPortInUse -Port $CdpPort) {
+            Write-Host "[Chrome CDP] Reverse bridge Cloud Shell :$CdpPort -> PC Chrome :$CdpPort (live)." -ForegroundColor Green
+        } else {
+            Write-Host "[Chrome CDP] Reverse bridge :$CdpPort armed (run with -ChromeDebug to launch local Chrome debug profile)." -ForegroundColor Cyan
+        }
     }
 
     if (-not $NoBrowser) {
@@ -1434,5 +1501,5 @@ if ($Install) {
 } elseif ($List) {
     Get-CloudShellAlias
 } elseif ($Connect) {
-    cssh -Target $Connect -Wake:$Wake
+    cssh -Target $Connect -Wake:$Wake -ChromeDebug:$ChromeDebug
 }

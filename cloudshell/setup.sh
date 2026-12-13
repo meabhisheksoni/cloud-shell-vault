@@ -136,6 +136,18 @@ if [ "$SKIP_TOOLS" -eq 0 ]; then
     fi
   fi
 
+  if [ ! -x "$TARGET_HOME/.local/bin/agent-browser" ] && [ -n "$NVM_BIN" ] && [ -x "$NVM_BIN/npm" ]; then
+    HOME_FREE_MB="$(df -m "$TARGET_HOME" 2>/dev/null | awk 'NR==2 {print $4}' || echo 0)"
+    if [ "$HOME_FREE_MB" -ge 900 ]; then
+      echo "    Installing vercel-labs/agent-browser into persistent ~/.local/bin (free /home=${HOME_FREE_MB}MB)..."
+      unset npm_config_tmp 2>/dev/null || true
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 TMPDIR="/tmp" npm_config_cache="/tmp/npm-cache" npm_config_prefix="$TARGET_HOME/.local" \
+        "$NVM_BIN/npm" install -g --no-audit --no-fund agent-browser || true
+    else
+      echo "    WARN: /home free < 900MB; skipping agent-browser install."
+    fi
+  fi
+
   # Restore pre-setup mcp_config snapshots before Layer 6 merges cleanly
   for mc in "$TARGET_HOME/.gemini/config/mcp_config.json" "$TARGET_HOME/.gemini/antigravity/mcp_config.json"; do
     if [ -f "${mc}.bak-pre-setup-$TS" ]; then
@@ -239,6 +251,9 @@ for skill_dir in "$SCRIPT_DIR/skills/"*; do
   cp -r "$skill_dir/." "$TARGET_HOME/.gemini/config/skills/$sname/"
 done
 find "$TARGET_HOME/.gemini/config/skills" -type f \( -name '*.sh' -o -name '*.mjs' -o -name '*.py' \) -exec chmod +x {} +
+if [ -d "$TARGET_HOME/.gemini/config/skills/playwright-skill" ]; then
+  ln -sfn /tmp/pw-skill-deps/node_modules "$TARGET_HOME/.gemini/config/skills/playwright-skill/node_modules" 2>/dev/null || true
+fi
 
 mkdir -p "$TARGET_HOME/.agents/skills/codebase-memory"
 cp "$SCRIPT_DIR/skills/codebase-memory/SKILL.md" "$TARGET_HOME/.agents/skills/codebase-memory/SKILL.md"
@@ -404,6 +419,7 @@ export GOCACHE="/tmp/go-build"
 export GOMODCACHE="/tmp/go-mod"
 export GRADLE_USER_HOME="/tmp/.gradle"
 export ANDROID_USER_HOME="/tmp/.android"
+export PLAYWRIGHT_BROWSERS_PATH="/tmp/pw-browsers"
 export CBM_CACHE_DIR="/tmp/cbm-cache-$(id -u 2>/dev/null || echo user)"
 export CBM_MEM_BUDGET_MB="512"
 mkdir -p /tmp/cargo-target /tmp/npm-cache /tmp/pip-cache /tmp/go-build /tmp/go-mod /tmp/.gradle "$CBM_CACHE_DIR" 2>/dev/null || true

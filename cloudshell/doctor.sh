@@ -64,6 +64,14 @@ else
   warn "Optional BrowserMCP" "Not installed (optional; runs on port 9010 over cssh tunnel)"
 fi
 
+if [ -x "$TARGET_HOME/.local/bin/agent-browser" ]; then
+  pass "Optional agent-browser (persistent)" "$TARGET_HOME/.local/bin/agent-browser"
+elif p="$(command -v agent-browser 2>/dev/null)"; then
+  warn "Optional agent-browser (ephemeral)" "Installed at $p (will reset after VM idle; re-run setup.sh to persist in ~/.local/bin)"
+else
+  warn "Optional agent-browser" "Not installed (optional; re-run setup.sh)"
+fi
+
 if [ -x "$TARGET_HOME/.local/bin/agy-auth" ]; then
   pass "Optional agy-auth (persistent)" "$TARGET_HOME/.local/bin/agy-auth"
 elif p="$(command -v agy-auth 2>/dev/null)"; then
@@ -123,6 +131,8 @@ req_files=(
   "$TARGET_HOME/.gemini/config/skills/hallmark/SKILL.md"
   "$TARGET_HOME/.gemini/config/skills/impeccable/SKILL.md"
   "$TARGET_HOME/.gemini/config/skills/ui-ux-pro-max/SKILL.md"
+  "$TARGET_HOME/.gemini/config/skills/agent-browser/SKILL.md"
+  "$TARGET_HOME/.gemini/config/skills/playwright-skill/run.js"
   "$TARGET_HOME/.agents/skills/codebase-memory/SKILL.md"
   "$TARGET_HOME/.gemini/agents/codebase-memory.md"
   "$TARGET_HOME/.gemini/config/plugins/reload-auth/reload_auth.py"

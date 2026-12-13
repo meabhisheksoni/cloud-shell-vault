@@ -66,9 +66,10 @@ On first launch, your browser will open once for Google OAuth approval. Approve 
 | **Add shortcut interactively** | `Add-CloudShellAlias` (launches interactive paste wizard) |
 | **Add shortcut via CLI** | `Add-CloudShellAlias -Alias dev1 -Email user@example.com` |
 | **Remove a shortcut** | `Remove-CloudShellAlias -Alias dev1` |
-| **Connect via shortcut** | `csshdev1` or `cssh dev1` *(auto-bridges USB phone ADB `:5037`, Metro `:8081`, Receiver `:18999`, and BrowserMCP `:9010`)* |
+| **Connect via shortcut** | `csshdev1` or `cssh dev1` *(auto-bridges USB phone ADB `:5037`, Metro `:8081` with `8082..8090` fallback, Receiver `:18999`, BrowserMCP `:9010`, and Chrome CDP `-R :9222`)* |
+| **Launch Chrome Debug + CDP** | `csshdev1 -ChromeDebug` *(launches isolated Windows Chrome on `127.0.0.1:9222` for Cloud Shell `agent-browser --cdp 9222` / `playwright-skill`)* |
 | **Kotlin / non-Metro tab** | `cssh dev1 -NoMetro` *(keeps `:5037` ADB bridge while leaving `:8081` free for RN sessions)* |
-| **Skip BrowserMCP bridge** | `cssh dev1 -NoBrowser` *(skips `:9010` forward; or use `-BrowserPort 9011` with matching remote `--port 9011`)* |
+| **Skip BrowserMCP / CDP bridges** | `cssh dev1 -NoBrowser` / `cssh dev1 -NoCdp` *(or override `-BrowserPort 9011` / `-CdpPort 9223`)* |
 | **Force phone bridge** | `csshphonedev1` or `csshphone dev1` *(`-TunnelOnly` for browser Cloud Shell)* |
 | **Skip phone ports** | `cssh dev1 -NoPhone` |
 | **Provision vault remotely** | `cssh dev1 -SetupVault` *(installs `cloud-shell-vault` + skills and auto-syncs saved 1-time GitHub token)* |
@@ -141,3 +142,10 @@ Format:
 1. Connect via `csshdev1` (or `csshdev1 -TunnelOnly` in a background PowerShell tab when working from `herdr-app`).
 2. Keep Chrome open on Windows with the **Browser MCP** extension (`bjfgambnhccakkhmkepdoekmckoijdlc`, Relay port `9010`).
 3. Open a **fresh `agy` session** on Cloud Shell, run a `browser` tool prompt, match the 6-digit code printed by `agy`, and click **Allow** once in the extension popup (`saved permanently across restarts`).
+
+### Controlling Live Windows Chrome via `agent-browser --cdp 9222` & `playwright-skill`
+
+`csshdev1` automatically creates a reverse tunnel (`-R 127.0.0.1:9222:127.0.0.1:9222`) from Cloud Shell back to your PC (`no manual gcloud ssh command needed`).
+
+1. Run **`csshdev1 -ChromeDebug`** (`or csshdev1 -ChromeDebug -TunnelOnly` if running `agy` inside `herdr-app`) to launch an isolated Windows Chrome debug profile on `127.0.0.1:9222` (`your personal Chrome tabs remain untouched`).
+2. Inside Cloud Shell, verify `curl -fsS http://127.0.0.1:9222/json/version` and drive your PC Chrome via `agent-browser --cdp 9222 ...` or `playwright-skill` (`chromium.connectOverCDP('http://127.0.0.1:9222')`).
