@@ -53,8 +53,8 @@ async function findVisibleBox(page, selector, predicateFn, arg = null) {
 }
 
 /** Open or reuse a draw.io tab and wait for the diagram container to mount. */
-async function connectDrawio(chromium, url = DRAWIO_URL) {
-  const conn = await connectCdpPage(chromium, 'diagrams.net', url);
+async function connectDrawio(chromium, url = DRAWIO_URL, opts = {}) {
+  const conn = await connectCdpPage(chromium, 'diagrams.net', url, opts);
   await conn.page.waitForSelector('.geDiagramContainer', { timeout: 25000 });
   return conn;
 }

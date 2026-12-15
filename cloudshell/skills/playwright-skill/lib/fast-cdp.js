@@ -2,17 +2,18 @@
  * Pipelined CDP helpers for low-latency remote-tunnel browser control (127.0.0.1:9222).
  * Avoids sequential per-character and per-step round-trip delays over SSH tunnels.
  */
-async function connectCdpPage(chromium, urlMatch, fallbackUrl) {
+async function connectCdpPage(chromium, urlMatch, fallbackUrl, opts = {}) {
+  const { newTab = false, bringFront = false } = opts;
   const browser = await chromium.connectOverCDP('http://127.0.0.1:9222');
   const ctx = browser.contexts()[0];
-  let page = urlMatch ? ctx.pages().find((p) => p.url().includes(urlMatch)) : null;
+  let page = !newTab && urlMatch ? ctx.pages().find((p) => p.url().includes(urlMatch)) : null;
   if (!page) {
     page = await ctx.newPage();
     if (fallbackUrl) {
       await page.goto(fallbackUrl, { waitUntil: 'domcontentloaded' });
     }
   }
-  await page.bringToFront();
+  if (bringFront) await page.bringToFront();
   const cdp = await ctx.newCDPSession(page);
   return { browser, ctx, page, cdp };
 }

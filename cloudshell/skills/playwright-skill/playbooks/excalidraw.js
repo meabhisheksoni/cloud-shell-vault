@@ -35,8 +35,8 @@ const FONT_SIZE_TESTIDS = {
   'very-large': 'fontSize-very-large',
 };
 
-async function connectExcalidraw(chromium) {
-  const conn = await connectCdpPage(chromium, 'excalidraw.com', EXCALIDRAW_URL);
+async function connectExcalidraw(chromium, opts = {}) {
+  const conn = await connectCdpPage(chromium, 'excalidraw.com', EXCALIDRAW_URL, opts);
   await conn.page.waitForSelector('.excalidraw__canvas.interactive', { timeout: 20000 });
   const box = await conn.page.locator('.excalidraw__canvas.interactive').boundingBox();
   return { ...conn, ox: box.x, oy: box.y, bounds: box };
