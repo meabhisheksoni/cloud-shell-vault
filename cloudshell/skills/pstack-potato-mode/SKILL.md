@@ -24,11 +24,12 @@ Ground every task, analysis, and architecture decision in these non-negotiables:
 3. **Data Shape Before Logic**:
    - For any code change or architecture, name the data shape first and choose its organizing structure per `Model the Domain`.
 
-4. **Zero AI Slop Prose**:
+4. **Zero AI Slop Prose & Three-Zone Terminal Output**:
    - Short declarative sentences. One thought per sentence, ended with a period.
-   - No long-dash character anywhere (`—` or `--`). Write section headers and bullets as standalone sentences.
+   - No long-dash character (`—` or `--`) anywhere in prose. Write section headers and bullets as standalone sentences.
    - No colon as a mid-sentence connector. A colon before a list is fine.
-   - Every claim must carry its empirical evidence or its label in the same sentence (measured, inferred, or guess). Never hand the human a check you could run yourself.
+   - In human-facing terminal or chat replies, split output into three zones: keep **Zone 1 (Top Explanation)** in calm spaced white text with **ZERO** inline backticks, file paths, slashes, `file:///` links, CLI flags, or `(observed)/(measured)` tags; place ALL clickable links, exact paths, line numbers, technical tokens, and empirical evidence labels (`measured`, `inferred`, `observed`) under **Zone 2 (Technical Reference)** after `---`; and end with **Zone 3 (Your Action)** stating clearly whether any user step or copy-paste command is needed. Never hand the human a check you could run yourself.
+   - Keep full inline technical precision inside internal reasoning, code edits, worker briefs, and markdown plan artifacts.
 
 5. **Prove It Works Before Claiming Done**:
    - Never declare done on "it compiles" or "it should work".

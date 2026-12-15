@@ -150,6 +150,12 @@ for rf in "${req_files[@]}"; do
   fi
 done
 
+if [ -f "$TARGET_HOME/.gemini/GEMINI.md" ] && grep -q "HERDR-CASE3-OUTPUT-LAW" "$TARGET_HOME/.gemini/GEMINI.md" 2>/dev/null; then
+  pass "~/.gemini/GEMINI.md rules" "Three-Zone Readability Law active"
+else
+  fail "~/.gemini/GEMINI.md rules" "Missing HERDR-CASE3-OUTPUT-LAW block (re-run setup.sh)"
+fi
+
 if [ -x "$TARGET_HOME/.local/bin/cs-heavy-guard" ]; then
   if [ "$(command -v npx 2>/dev/null || true)" = "$TARGET_HOME/.local/bin/npx" ] && [ "$(command -v npm 2>/dev/null || true)" = "$TARGET_HOME/.local/bin/npm" ]; then
     pass "cs-heavy-guard PATH shims" "npm/npx/jest/vitest sit ahead of NVM Node"

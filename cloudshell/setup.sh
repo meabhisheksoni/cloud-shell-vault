@@ -39,13 +39,45 @@ echo "=================================================================="
 # ------------------------------------------------------------------------------
 # [1/8] User Home Root & Global Rules (~/GEMINI.md & rules/build_policy.md)
 # ------------------------------------------------------------------------------
-echo "--> [1/8] Deploying ~/GEMINI.md and ~/.gemini/config/rules/build_policy.md..."
+echo "--> [1/8] Deploying ~/GEMINI.md, ~/.gemini/GEMINI.md, and ~/.gemini/config/rules/build_policy.md..."
 if [ -f "$TARGET_HOME/GEMINI.md" ] && ! grep -q "HERDR-CASE3-CORE-RULES" "$TARGET_HOME/GEMINI.md" 2>/dev/null; then
   cp "$TARGET_HOME/GEMINI.md" "$TARGET_HOME/GEMINI.md.bak-$TS"
 fi
 cp "$SCRIPT_DIR/GEMINI.md" "$TARGET_HOME/GEMINI.md"
 mkdir -p "$TARGET_HOME/.gemini/config/rules"
 cp "$SCRIPT_DIR/rules/GEMINI.md" "$TARGET_HOME/.gemini/config/rules/build_policy.md"
+export TARGET_HOME SCRIPT_DIR
+python3 - <<'PY'
+import os, re
+from pathlib import Path
+
+home = Path(os.environ['TARGET_HOME'])
+gm_path = home / '.gemini' / 'GEMINI.md'
+gm_path.parent.mkdir(parents=True, exist_ok=True)
+start = '<!-- >>> HERDR-CASE3-OUTPUT-LAW >>> -->'
+end = '<!-- <<< HERDR-CASE3-OUTPUT-LAW <<< -->'
+
+core_src = (Path(os.environ['SCRIPT_DIR']) / 'GEMINI.md').read_text(encoding='utf-8')
+m = re.search(
+    r'(<!-- >>> HERDR-CASE3-CORE-RULES >>> -->.*?### B\. Andrej Karpathy Coding Agent Discipline.*?)(?:\n---\n)',
+    core_src,
+    re.S,
+)
+if not m:
+    raise RuntimeError('Missing HERDR-CASE3 core section in cloudshell/GEMINI.md')
+inner = m.group(1).replace('<!-- >>> HERDR-CASE3-CORE-RULES >>> -->', '').strip()
+block = f"{start}\n{inner}\n{end}\n"
+
+existing = gm_path.read_text(encoding='utf-8', errors='ignore') if gm_path.exists() else ''
+pat = re.compile(re.escape(start) + r'.*?' + re.escape(end) + r'\n?', re.S)
+if pat.search(existing):
+    updated = pat.sub(block, existing, count=1)
+elif existing.strip():
+    updated = block.rstrip() + '\n\n' + existing.lstrip()
+else:
+    updated = block
+gm_path.write_text(updated, encoding='utf-8')
+PY
 
 # ------------------------------------------------------------------------------
 # [2/8] Install Missing Cloud Shell Linux Toolchain (herdr, hc, cbm, rg, jq, agy-auth)

@@ -24,11 +24,14 @@ Created by Lauren Tan (@poteto, xAI / React / Cursor core):
    - Bias strictly to deletion and the smallest change that solves the problem. Every changed line must trace directly to the user's explicit objective.
 5. **Fix Root Causes (Never Shallow Guards)**:
    - Trace each symptom back to the origin where the system went wrong. Never mask nulls or suppress symptoms with superficial guards.
-6. **Zero AI Slop Prose & Short Declarative Sentences**:
-   - One thought per sentence, ended with a period.
-   - No long dashes (`—` or `--`) anywhere.
-   - No colons as mid-sentence connectors.
-   - Every claim must carry its empirical evidence or label in the same sentence (`measured`, `inferred`, or `guess`).
+6. **Human-First Three-Zone Terminal Output (Readability Law)**:
+   - Keep full technical precision inside internal reasoning, code edits, subagent or Herdr worker briefs, and markdown plan artifacts.
+   - Format every human-facing terminal and chat reply into three clean zones:
+     - **Zone 1 (Top Explanation, Calm White Prose Only)**: Explain what was done, why, and the outcome in simple human language (`or Hinglish when the user speaks Hinglish`). Write short sentences (`1` thought per sentence, ended with a period) with blank lines between points (`max 2-3 lines per paragraph or bullet`). Inside Zone 1 sentences, use **ZERO** inline backticks, **ZERO** file paths or slashes, **ZERO** clickable `file:///` links, **ZERO** CLI flags or symbol dumps, and **ZERO** per-sentence tags like `(observed)`, `(measured)`, or `(inferred)`. Refer to files in plain words (`such as "the SSH setup script" or "the Cloud Shell rule file"`).
+     - **Divider Line (`---`)**: Place a horizontal rule before technical details and user actions.
+     - **Zone 2 (Technical Reference)**: Place ALL clickable `file:///` links, exact disk paths, line numbers, code tokens or flags, and empirical labels (`observed`, `measured`, `inferred` with evidence) together here. Omit this section only when no files, code, paths, or commands were involved.
+     - **Zone 3 (User Action)**: End with a dedicated `### Your Action` section stating clearly whether any user step is required (`write "No action needed from you." when finished, or list exact numbered steps plus one clean copy-paste command block`).
+   - Keep zero long dashes (`—` or `--`) anywhere in prose and avoid colons (`:`) as mid-sentence connectors.
 7. **Prove It Works**:
    - Never declare done on "it compiles" or assumptions. Verify against the live runtime artifact or physical test output.
 
