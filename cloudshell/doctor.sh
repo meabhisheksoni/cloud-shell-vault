@@ -140,8 +140,11 @@ req_files=(
   "$TARGET_HOME/.gemini/config/skills/agent-browser/SKILL.md"
   "$TARGET_HOME/.gemini/config/skills/playwright-skill/run.js"
   "$TARGET_HOME/.gemini/config/skills/playwright-skill/lib/fast-cdp.js"
+  "$TARGET_HOME/.gemini/config/skills/playwright-skill/lib/scout.js"
   "$TARGET_HOME/.gemini/config/skills/playwright-skill/playbooks/drawio.js"
   "$TARGET_HOME/.gemini/config/skills/playwright-skill/playbooks/excalidraw.js"
+  "$TARGET_HOME/.gemini/config/skills/playwright-skill/playbooks/gemini-images.js"
+  "$TARGET_HOME/.gemini/config/skills/playwright-skill/playbooks/amazon-kdp.js"
   "$TARGET_HOME/.agents/skills/codebase-memory/SKILL.md"
   "$TARGET_HOME/.gemini/agents/codebase-memory.md"
   "$TARGET_HOME/.gemini/config/plugins/reload-auth/reload_auth.py"
@@ -220,6 +223,32 @@ for jf in "$TARGET_HOME/.gemini/mcp-gateway/servers.json" "$TARGET_HOME/.gemini/
     fi
   fi
 done
+
+# 5b. Playwright CDP modules + Playbook hygiene gate
+if command -v node >/dev/null 2>&1; then
+  SCOUT_JS="$TARGET_HOME/.gemini/config/skills/playwright-skill/lib/scout.js"
+  if node --check "$TARGET_HOME/.gemini/config/skills/playwright-skill/run.js" \
+                  "$TARGET_HOME/.gemini/config/skills/playwright-skill/lib/fast-cdp.js" \
+                  "$SCOUT_JS" \
+                  "$TARGET_HOME/.gemini/config/skills/playwright-skill/playbooks/drawio.js" \
+                  "$TARGET_HOME/.gemini/config/skills/playwright-skill/playbooks/excalidraw.js" \
+                  "$TARGET_HOME/.gemini/config/skills/playwright-skill/playbooks/gemini-images.js" \
+                  "$TARGET_HOME/.gemini/config/skills/playwright-skill/playbooks/amazon-kdp.js" >/dev/null 2>&1; then
+    pass "Playwright CDP modules" "Syntax verified (run.js, fast-cdp.js, scout.js, playbooks)"
+  else
+    fail "Playwright CDP modules" "node --check failed on Playwright CDP runtime"
+  fi
+  if [ -f "$SCOUT_JS" ]; then
+    PB_FILES=("$TARGET_HOME/.gemini/config/skills/playwright-skill/playbooks/"*.md)
+    if [ -e "${PB_FILES[0]}" ]; then
+      if node "$SCOUT_JS" --verify-playbook "${PB_FILES[@]}" >/dev/null 2>&1; then
+        pass "Playbook hygiene gate" "All ${#PB_FILES[@]} playbooks clean (0 secrets/PII, <= 250 lines)"
+      else
+        fail "Playbook hygiene gate" "Playbook verification failed (run: node $SCOUT_JS --verify-playbook $TARGET_HOME/.gemini/config/skills/playwright-skill/playbooks/*.md)"
+      fi
+    fi
+  fi
+fi
 
 # 6. Deep checks (CBM CLI + Gateway cold probe)
 if [ "$DEEP" -eq 1 ]; then

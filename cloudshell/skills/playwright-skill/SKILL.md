@@ -182,16 +182,14 @@ const page = browser.contexts()[0].pages()[0];
 
 Over SSH tunnels (`~150-220 ms` RTT), sequential `await` calls multiply network round-trips linearly. Enforce the **Zero-Sequential-Input Law**:
 - **Banned over CDP tunnels:** `page.keyboard.type()` (`3` RTT/char = `~33.5s` per sentence) and `page.mouse.move(..., { steps })` (`~5.6s` per stroke).
-- **Mandatory primitives:** Reuse an open tab via `connectCdpPage(chromium, urlMatch, fallbackUrl)` (or pass `{ newTab: true, bringFront: false }` for dedicated parallel tabs so `bringToFront` never steals Chrome focus), probe visible DOM controls once via `probeVisibleUI(page)`, and send interactions via `lib/fast-cdp.js` (`Input.insertText` instead of `Ctrl+V` clipboard, `fastClick`, `fastDrag`, `fastInputOverwrite`, `fastStroke`, `fastText`) in one continuous Node script (`run.js -e` auto-injects `fastCdp` alongside `helpers`).
+- **Mandatory primitives:** Reuse an open tab via `connectCdpPage(chromium, urlMatch, fallbackUrl)` (or pass `{ newTab: true, bringFront: false }` for dedicated parallel tabs so `bringToFront` never steals Chrome focus), send interactions via `lib/fast-cdp.js` (`Input.insertText` instead of `Ctrl+V` clipboard, `fastClick`, `fastDrag`, `fastInputOverwrite`, `fastStroke`, `fastText`) in one continuous Node script (`run.js -e` auto-injects `fastCdp`, `scout`, and `helpers`). On failure (`5s` fail-fast), invoke `scout.catchDrift()` inside `catch {}` (`0 ms` pre-check overhead on happy paths) and log summaries via `scout.writePerfRun()` strictly to `/tmp/agent-browser-perf/`.
 - **Concurrency & Clean Exit:** Dedicated parallel tabs (`{ newTab: true, bringFront: false }` / `ctx.newPage()`) run concurrently over CDP `:9222` without `/tmp/cdp-9222.lock` and without OS click/focus interference; reserve `flock -w 180 /tmp/cdp-9222.lock ...` only when overlapping scripts mutate the same tab or use OS clipboard, and always close temporary helper tabs in `finally {}` while leaving pre-existing user tabs intact.
 
-### Site Playbooks & Self-Learning Workflow (`playbooks/`)
+### Site Playbooks & On-Demand Loading (`playbooks/`)
 
-Before automating any web app (`draw.io`, `excalidraw.com`, `amazon.in`, etc.), follow this 3-step loop:
-
-1. **Check `$SKILL_DIR/playbooks/` first:** Read matching `<site>.md` and import `<site>.js` if present (`drawio.js`, `excalidraw.js`, `amazon-in.md`) instead of rediscovering selectors from scratch.
-2. **Scout unfamiliar UIs cleanly:** Run `probeVisibleUI(page)` from `lib/fast-cdp.js` (filtering `el.offsetParent !== null` and `rect.width > 4`) instead of firing blind Playwright locators that risk `30s` timeouts on hidden duplicates or `aria-label`-only buttons.
-3. **Persist new findings (or self-heal):** After solving a new site or fixing a broken selector when the site UI changes, save/update `$SKILL_DIR/playbooks/<site>.md` (and `<site>.js` for reusable UI primitives) so future sessions execute on the first try.
+- Before interacting with any website, check if a matching file exists in `~/.gemini/config/skills/playwright-skill/playbooks/`.
+- If it exists, read ONLY that single site's playbook file first (and import `<site>.js` helpers if present) and follow its shortcuts/rules.
+- Only create or update a playbook for a new site when explicitly asked or when it is a repeat site used often (after running read-only `scout.scoutPage(page)` and validating with `node "$SKILL_DIR/lib/scout.js" --verify-playbook <file.md>`).
 
 This reuses cookies and extensions in that session. Do not use it for secrets
 unless the user explicitly asks; a connected browser has the user's access.

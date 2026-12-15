@@ -9,9 +9,9 @@ End-to-end automated pipeline for turning a book niche idea into a KDP-ready int
 
 ## Prerequisites & Playbooks
 
-Before running browser steps, consult both companion playbooks:
-- `$HOME/.gemini/config/skills/playwright-skill/playbooks/chatgpt-images.md`
-- `$HOME/.gemini/config/skills/playwright-skill/playbooks/amazon-kdp.md`
+Before running browser steps, consult our playbooks and fast helpers:
+- `$HOME/.gemini/config/skills/playwright-skill/playbooks/gemini-images.md` (`gemini-images.js`: `3`-tab parallel pool) or `chatgpt-images.md`
+- `$HOME/.gemini/config/skills/playwright-skill/playbooks/amazon-kdp.md` (`amazon-kdp.js`: single-batch Paperback & Hardcover form runners)
 
 ## Pipeline Architecture
 

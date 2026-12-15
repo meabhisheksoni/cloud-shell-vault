@@ -2,6 +2,8 @@
  * Pipelined CDP helpers for low-latency remote-tunnel browser control (127.0.0.1:9222).
  * Avoids sequential per-character and per-step round-trip delays over SSH tunnels.
  */
+const { performance } = require('node:perf_hooks');
+
 async function connectCdpPage(chromium, urlMatch, fallbackUrl, opts = {}) {
   const { newTab = false, bringFront = false } = opts;
   const browser = await chromium.connectOverCDP('http://127.0.0.1:9222');
@@ -47,7 +49,27 @@ async function pressKey(cdp, key, code, modifiers = 0, windowsVirtualKeyCode) {
   ]);
 }
 
-/** Fast DOM recon for visible interactive UI controls (handles position:fixed overlays safely). */
+/** Measure a single async step into an in-memory array with 0 network/disk overhead during execution. */
+async function withTiming(metrics, step, fn) {
+  const t0 = performance.now();
+  try {
+    const result = await fn();
+    if (Array.isArray(metrics)) metrics.push({ step, ok: true, ms: Math.round(performance.now() - t0) });
+    return result;
+  } catch (err) {
+    if (Array.isArray(metrics)) {
+      metrics.push({
+        step,
+        ok: false,
+        ms: Math.round(performance.now() - t0),
+        err: String(err?.message || err).slice(0, 120),
+      });
+    }
+    throw err;
+  }
+}
+
+/** Fast DOM recon for visible interactive controls with semantic locator synthesis & destructive tagging. */
 async function probeVisibleUI(page, limit = 40) {
   return page.evaluate((maxItems) => {
     const isVis = (el) => {
@@ -58,23 +80,44 @@ async function probeVisibleUI(page, limit = 40) {
       const r = el.getBoundingClientRect();
       return r.width > 4 && r.height > 4;
     };
+    const escAttr = (v) => String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"').slice(0, 80);
+    const destructiveRe = /\b(publish|delete|remove|destroy|pay|buy|checkout|purchase|transfer|send|post|tweet|reply|comment|submit|confirm)\b/i;
     const controls = [];
-    for (const el of document.querySelectorAll('button, a, input, [role="button"], .geItem, [data-testid]')) {
+    for (const el of document.querySelectorAll('button, a, input, textarea, select, [role="button"], [role="textbox"], [role="combobox"], .geItem, [data-testid]')) {
       if (!isVis(el)) continue;
       const r = el.getBoundingClientRect();
-      const label = (
-        el.getAttribute('aria-label') ||
-        el.getAttribute('title') ||
-        el.getAttribute('data-testid') ||
-        el.innerText ||
-        el.value ||
-        ''
-      ).trim().replace(/\s+/g, ' ').slice(0, 60);
+      const testId = el.getAttribute('data-testid');
+      const aria = el.getAttribute('aria-label');
+      const title = el.getAttribute('title');
+      const nameAttr = el.getAttribute('name');
+      const idAttr = el.id;
+      const role = el.getAttribute('role') || el.tagName.toLowerCase();
+      const label = (aria || title || testId || el.innerText || el.value || el.getAttribute('placeholder') || '')
+        .trim()
+        .replace(/\s+/g, ' ')
+        .slice(0, 60);
       if (!label) continue;
+
+      let selector = null;
+      if (testId) selector = `[data-testid="${escAttr(testId)}"]`;
+      else if (idAttr && !/[0-9]{4,}|[a-f0-9]{8,}/i.test(idAttr) && /^[A-Za-z_][A-Za-z0-9_-]*$/.test(idAttr)) selector = `#${idAttr}`;
+      else if (aria) selector = `${el.tagName.toLowerCase()}[aria-label="${escAttr(aria)}"]`;
+      else if (nameAttr) selector = `${el.tagName.toLowerCase()}[name="${escAttr(nameAttr)}"]`;
+      else if (title) selector = `${el.tagName.toLowerCase()}[title="${escAttr(title)}"]`;
+
+      let matchCount = 1;
+      if (selector) {
+        try { matchCount = document.querySelectorAll(selector).length; } catch { selector = null; }
+      }
+      const isDestructive = destructiveRe.test(label) || (el.tagName === 'BUTTON' && el.getAttribute('type') === 'submit');
       controls.push({
         tag: el.tagName,
+        role,
         cls: (el.className || '').toString().slice(0, 45),
         label,
+        selector,
+        matchCount,
+        isDestructive,
         cx: Math.round(r.left + r.width / 2),
         cy: Math.round(r.top + r.height / 2),
         w: Math.round(r.width),
@@ -189,6 +232,7 @@ async function fastText(cdp, page, ox, oy, x, y, text) {
 module.exports = {
   connectCdpPage,
   pressKey,
+  withTiming,
   probeVisibleUI,
   fastClick,
   fastDrag,

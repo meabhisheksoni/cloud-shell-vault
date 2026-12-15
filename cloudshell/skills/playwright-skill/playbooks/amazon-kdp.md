@@ -1,6 +1,11 @@
-# Amazon KDP (`kdp.amazon.com`) Paperback Creation & Zero-Dialog Upload Playbook
+# Amazon KDP (`kdp.amazon.com`) Paperback & Hardcover Upload Playbook
 
-Use this playbook when creating, uploading interior/cover PDFs, pricing, and submitting paperbacks on `https://kdp.amazon.com` via `agent-browser --cdp 9222` + Playwright CDP buffer injection (`127.0.0.1:9222`).
+Use `$SKILL_DIR/playbooks/amazon-kdp.js` (`fillDetails`, `uploadContent`, `fillPricing`) alongside these verified rules when creating, uploading interior/cover PDFs, pricing, and submitting paperbacks or hardcovers on `https://kdp.amazon.com` via `agent-browser --cdp 9222` + Playwright CDP buffer injection (`127.0.0.1:9222`).
+
+## Hardcover Differences (Case Laminate)
+- **Minimum Page Count:** `75` pages minimum (`75–550`), even count.
+- **Exact Cover Dimensions:** Always query `https://kdp.amazon.com/cover-calculator` directly for exact Trim + Page Count + Paper/Ink (`e.g. 8.25 x 11 in, 84p Premium Color -> 18.461" x 12.417" full wrap, 0.591" exterior wrap bleed, 0.394" hinge, 0.386" spine`). Keep ISBN barcode space (`~2.05" x 1.25"`) clear on bottom-right back board.
+- **Expanded Distribution Ineligible:** KDP Hardcover trims like `8.25 x 11` Premium Color are ineligible for Expanded Distribution (`normal KDP behavior, zero toggle needed`).
 
 ## Verified Page Flow & Traps
 
