@@ -170,10 +170,11 @@ When the user requests multiple parallel terminals, delegates multi-feature task
 ---
 
 <!-- browser-playbooks:start -->
-## 9. Browser Automation (`agent-browser` + `playwright-skill`), Site Playbooks & Vault Sync
+## 9. Browser Automation (`agent-browser` + `playwright-skill`), Speed Engine & Site Playbooks
 When automating websites (LinkedIn, X/Twitter, draw.io, Excalidraw, Amazon, etc.) via local Chrome CDP (`127.0.0.1:9222`) or Cloud Shell Chromium (`PLAYWRIGHT_BROWSERS_PATH=/tmp/pw-browsers`):
-- **Tool Split:** Use `agent-browser --cdp 9222` (`snapshot -i` `@eN` refs) for standard browsing, logins, forms, and social posts; use `playwright-skill` (`lib/fast-cdp.js` `Input.insertText` + pipelined CDP) for canvas drawing, drag-and-drop, or multi-step batch scripts over high-RTT SSH tunnels.
+- **Tool Split:** Use `agent-browser --cdp 9222` (`snapshot -i` `@eN` refs, chained via `&&` in one shell call + `keyboard inserttext`) for standard browsing, logins, forms, and social posts; use `playwright-skill` (`lib/fast-cdp.js`) for canvas drawing, drag-and-drop, and multi-step batch scripts.
+- **Zero-Slowdown Pipelined CDP Law (Mandatory on `~200 ms` SSH Tunnels):** NEVER use sequential `page.keyboard.type()` (`3` RTT/char), `agent-browser keyboard type`, or `page.mouse.move(..., { steps })` (`~5.6s/stroke`), and never reload an already-open matching tab. Always use `connectCdpPage()` tab reuse, single-packet `Input.insertText`, `Promise.all` pipelined `fastClick`/`fastDrag`/`fastStroke`/`fastText`, `fastInputOverwrite`, and cached static panel coordinates inside **one Node execution** (`25x-154x` speedup).
 - **Playbook First:** Before interacting with any site, check `~/.gemini/config/skills/playwright-skill/playbooks/` (`<site>.md` and `<site>.js`) and reuse verified selectors/traps first.
-- **Explore Cleanly:** On unfamiliar UIs, inspect visible controls first (`probeVisibleUI(page)` filtering `offsetParent !== null`, or `agent-browser --cdp 9222 snapshot -i`) instead of firing blind selectors that risk `30s` timeouts on hidden duplicates or `aria-label` elements.
+- **Explore Cleanly:** On unfamiliar UIs, inspect visible controls once (`probeVisibleUI(page)` filtering `offsetParent !== null`, or `agent-browser --cdp 9222 snapshot -i`) instead of firing blind selectors that risk `30s` timeouts on hidden duplicates or `aria-label` elements.
 - **Self-Improve & Sync to GitHub:** After mastering a new site or fixing a changed selector, record sanitized technical recipes/traps (NEVER cookies, tokens, passwords, or PII) in `~/.gemini/config/skills/playwright-skill/playbooks/<site>.md` (and optional `.js`), mirror into `~/cloud-shell-vault/cloudshell/skills/playwright-skill/playbooks/`, verify with `bash ~/cloud-shell-vault/cloudshell/doctor.sh`, and push to GitHub (`cloud-shell-vault`). Never bypass CAPTCHAs or bot gates.
 <!-- browser-playbooks:end -->

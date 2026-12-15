@@ -180,8 +180,9 @@ const page = browser.contexts()[0].pages()[0];
 
 ### Low-Latency Remote CDP Mode (`lib/fast-cdp.js`)
 
-Over SSH tunnels (`~150-220 ms` RTT), avoid `page.keyboard.type()` and multi-step `page.mouse.move({ steps })`, which multiply network round-trips per keystroke/pixel.
-Instead, reuse an existing matching tab via `connectCdpPage()` and use `lib/fast-cdp.js` (`cdp.send('Input.insertText')` + `Promise.all` pipelined `Input.dispatchMouseEvent` in `fastStroke` and `fastText`, plus `probeVisibleUI` for instant visible DOM recon).
+Over SSH tunnels (`~150-220 ms` RTT), sequential `await` calls multiply network round-trips linearly. Enforce the **Zero-Sequential-Input Law**:
+- **Banned over CDP tunnels:** `page.keyboard.type()` (`3` RTT/char = `~33.5s` per sentence) and `page.mouse.move(..., { steps })` (`~5.6s` per stroke).
+- **Mandatory primitives:** Reuse an open tab via `connectCdpPage()`, probe visible DOM controls once via `probeVisibleUI(page)`, and send interactions via `lib/fast-cdp.js` (`Input.insertText`, `fastClick`, `fastDrag`, `fastInputOverwrite`, `fastStroke`, `fastText`) in one continuous Node script rather than multi-turn loops.
 
 ### Site Playbooks & Self-Learning Workflow (`playbooks/`)
 
