@@ -55,8 +55,14 @@ else
 fi
 
 if [ -f "$TARGET_HOME/.local/share/browsermcp/node_modules/@browsermcp/mcp/dist/index.js" ]; then
-  if [ -f "$TARGET_HOME/.gemini/config/mcp_config.json" ] && grep -q '"browsermcp"' "$TARGET_HOME/.gemini/config/mcp_config.json" 2>/dev/null; then
-    pass "Optional BrowserMCP" "$TARGET_HOME/.local/share/browsermcp (registered on port 9010)"
+  MCP_CFG="$TARGET_HOME/.gemini/config/mcp_config.json"
+  if [ -f "$MCP_CFG" ] && grep -q '"browsermcp"' "$MCP_CFG" 2>/dev/null; then
+    BMCP_STATE="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])).get("mcpServers",{}).get("browsermcp",{}); print("disabled" if d.get("disabled") else "enabled")' "$MCP_CFG" 2>/dev/null || echo "registered")"
+    if [ "$BMCP_STATE" = "disabled" ]; then
+      pass "Optional BrowserMCP" "$TARGET_HOME/.local/share/browsermcp (disabled by default; agent-browser + playwright-skill preferred)"
+    else
+      pass "Optional BrowserMCP" "$TARGET_HOME/.local/share/browsermcp (enabled on port 9010; prefer agent-browser + playwright-skill first)"
+    fi
   else
     warn "Optional BrowserMCP" "Installed at ~/.local/share/browsermcp but missing from ~/.gemini/config/mcp_config.json (re-run setup.sh)"
   fi

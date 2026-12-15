@@ -406,7 +406,7 @@ for cfg_path in targets:
         servers['browsermcp'] = {
             'command': nvm_node,
             'args': [bmcp_idx.as_posix(), '--port', '9010'],
-            'disabled': False,
+            'disabled': True,
         }
 
     cfg_path.write_text(json.dumps(cfg, indent=2) + '\n')
