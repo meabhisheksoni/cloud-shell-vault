@@ -284,6 +284,13 @@ for skill_dir in "$SCRIPT_DIR/skills/"*; do
 done
 find "$TARGET_HOME/.gemini/config/skills" -type f \( -name '*.sh' -o -name '*.mjs' -o -name '*.py' \) -exec chmod +x {} +
 if [ -d "$TARGET_HOME/.gemini/config/skills/playwright-skill" ]; then
+  if [ ! -d "/tmp/pw-skill-deps/node_modules/playwright" ] && [ -n "$NVM_BIN" ] && [ -x "$NVM_BIN/npm" ]; then
+    echo "    Pre-warming ephemeral playwright runtime in /tmp/pw-skill-deps (skip browser download)..."
+    mkdir -p /tmp/pw-skill-deps
+    unset npm_config_tmp 2>/dev/null || true
+    PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 TMPDIR="/tmp" npm_config_cache="/tmp/npm-cache" \
+      "$NVM_BIN/npm" --prefix /tmp/pw-skill-deps install --no-save --no-audit --no-fund playwright >/dev/null 2>&1 || true
+  fi
   ln -sfn /tmp/pw-skill-deps/node_modules "$TARGET_HOME/.gemini/config/skills/playwright-skill/node_modules" 2>/dev/null || true
 fi
 
@@ -452,6 +459,8 @@ export GOMODCACHE="/tmp/go-mod"
 export GRADLE_USER_HOME="/tmp/.gradle"
 export ANDROID_USER_HOME="/tmp/.android"
 export PLAYWRIGHT_BROWSERS_PATH="/tmp/pw-browsers"
+export AGENT_BROWSER_SCREENSHOT_FORMAT="jpeg"
+export AGENT_BROWSER_SCREENSHOT_QUALITY="80"
 export CBM_CACHE_DIR="/tmp/cbm-cache-$(id -u 2>/dev/null || echo user)"
 export CBM_MEM_BUDGET_MB="512"
 mkdir -p /tmp/cargo-target /tmp/npm-cache /tmp/pip-cache /tmp/go-build /tmp/go-mod /tmp/.gradle "$CBM_CACHE_DIR" 2>/dev/null || true

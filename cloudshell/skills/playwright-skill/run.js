@@ -101,7 +101,11 @@ if (args[0] === '-e' || args[0] === '--eval') {
     process.exit(1);
   }
   const helpersPath = JSON.stringify(path.join(skillDir, 'lib/helpers'));
-  const prefix = `const { chromium, firefox, webkit, devices } = require('playwright');\nconst helpers = require(${helpersPath});\n`;
+  const fastCdpFile = path.join(skillDir, 'lib/fast-cdp.js');
+  const fastCdpLine = fs.existsSync(fastCdpFile)
+    ? `const fastCdp = require(${JSON.stringify(fastCdpFile)});\n`
+    : '';
+  const prefix = `const { chromium, firefox, webkit, devices } = require('playwright');\nconst helpers = require(${helpersPath});\n${fastCdpLine}`;
   // ponytail: exit once the snippet settles so a snippet that leaves the browser open
   // cannot hang; the empty writes flush queued output first (pipe writes are async).
   const exit = "async () => { for (const s of [process.stdout, process.stderr]) await new Promise(r => s.write('', r)); process.exit(process.exitCode ?? 0); }";

@@ -76,13 +76,13 @@ async function setPanels(page, showShapes, showFormat) {
 /** Reset zoom to 100% and delete all elements from the active canvas. */
 async function clearCanvas(page, cdp) {
   await pressKey(cdp, '0', 'Digit0', 2);
-  await page.waitForTimeout(150);
-  await page.mouse.click(500, 300);
-  await page.waitForTimeout(100);
+  await page.waitForTimeout(120);
+  await fastClick(cdp, 500, 300);
+  await page.waitForTimeout(80);
   await pressKey(cdp, 'a', 'KeyA', 2);
-  await page.waitForTimeout(100);
+  await page.waitForTimeout(80);
   await pressKey(cdp, 'Delete', 'Delete');
-  await page.waitForTimeout(200);
+  await page.waitForTimeout(150);
 }
 
 /** Overwrite a visible Arrange numeric input using fastInputOverwrite (DOM select + 1-packet insertText). */
@@ -172,14 +172,15 @@ async function addCard(page, cdp, { left, top, width, height, style = 'Style 3',
 }
 
 /** Hide sidebars and fit the diagram cleanly inside the viewport. */
-async function hidePanelsAndFit(page) {
+async function hidePanelsAndFit(page, cdp = null) {
   await setPanels(page, false, false);
   const fit = await findVisibleBox(page, 'button, a', (el) =>
     /fit/i.test(el.getAttribute('title') || el.getAttribute('aria-label') || '')
   );
   if (fit) {
-    await page.mouse.click(fit.cx, fit.cy);
-    await page.waitForTimeout(300);
+    const session = await getCdpForPage(page, cdp);
+    await fastClick(session, fit.cx, fit.cy);
+    await page.waitForTimeout(250);
   }
 }
 

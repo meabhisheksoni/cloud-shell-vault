@@ -182,7 +182,8 @@ const page = browser.contexts()[0].pages()[0];
 
 Over SSH tunnels (`~150-220 ms` RTT), sequential `await` calls multiply network round-trips linearly. Enforce the **Zero-Sequential-Input Law**:
 - **Banned over CDP tunnels:** `page.keyboard.type()` (`3` RTT/char = `~33.5s` per sentence) and `page.mouse.move(..., { steps })` (`~5.6s` per stroke).
-- **Mandatory primitives:** Reuse an open tab via `connectCdpPage()`, probe visible DOM controls once via `probeVisibleUI(page)`, and send interactions via `lib/fast-cdp.js` (`Input.insertText`, `fastClick`, `fastDrag`, `fastInputOverwrite`, `fastStroke`, `fastText`) in one continuous Node script rather than multi-turn loops.
+- **Mandatory primitives:** Reuse an open tab via `connectCdpPage()`, probe visible DOM controls once via `probeVisibleUI(page)`, and send interactions via `lib/fast-cdp.js` (`Input.insertText`, `fastClick`, `fastDrag`, `fastInputOverwrite`, `fastStroke`, `fastText`) in one continuous Node script (`run.js -e` auto-injects `fastCdp` alongside `helpers`).
+- **Concurrency & Clean Exit:** Prefix shared `:9222` scripts with `flock -w 180 /tmp/cdp-9222.lock ...`, and always close temporary helper tabs in `finally {}` while leaving pre-existing user tabs intact.
 
 ### Site Playbooks & Self-Learning Workflow (`playbooks/`)
 

@@ -31,7 +31,7 @@ echo " Cloud Shell Vault + Herdr Case 3 Parity Doctor"
 echo "=========================================================="
 
 # 1. Core tools
-for bin in git node rg jq agy herdr codebase-memory-mcp gh python3; do
+for bin in git node rg jq flock agy herdr codebase-memory-mcp gh python3; do
   if p="$(command -v "$bin" 2>/dev/null)"; then
     pass "Tool $bin" "$p"
   else
@@ -90,10 +90,10 @@ if command -v node >/dev/null 2>&1; then
 fi
 
 # 2. Login shell exports & recursion guard check
-if [ -f "$TARGET_HOME/.gemini/cloudshell-env.sh" ] && grep -q "CBM_CACHE_DIR" "$TARGET_HOME/.gemini/cloudshell-env.sh" && [ -f "$TARGET_HOME/.profile" ] && grep -qE "cloudshell-env\.sh|CBM_CACHE_DIR" "$TARGET_HOME/.profile"; then
-  pass "~/.profile exports" "cloudshell-env.sh, CBM_CACHE_DIR and PATH present"
+if [ -f "$TARGET_HOME/.gemini/cloudshell-env.sh" ] && grep -q "CBM_CACHE_DIR" "$TARGET_HOME/.gemini/cloudshell-env.sh" && grep -q "AGENT_BROWSER_SCREENSHOT_FORMAT" "$TARGET_HOME/.gemini/cloudshell-env.sh" && [ -f "$TARGET_HOME/.profile" ] && grep -qE "cloudshell-env\.sh|CBM_CACHE_DIR" "$TARGET_HOME/.profile"; then
+  pass "~/.profile exports" "cloudshell-env.sh, CBM_CACHE_DIR, AGENT_BROWSER_SCREENSHOT_FORMAT, and PATH present"
 else
-  fail "~/.profile exports" "Missing cloudshell-env.sh or CLOUD-SHELL-VAULT-ENV block"
+  fail "~/.profile exports" "Missing cloudshell-env.sh, CBM_CACHE_DIR, or AGENT_BROWSER_SCREENSHOT_FORMAT"
 fi
 
 if [ -f "$TARGET_HOME/.bashrc" ] && grep -q '"\$HOME/\.profile"' "$TARGET_HOME/.bashrc" 2>/dev/null; then
@@ -135,6 +135,7 @@ req_files=(
   "$TARGET_HOME/.gemini/config/skills/playwright-skill/run.js"
   "$TARGET_HOME/.gemini/config/skills/playwright-skill/lib/fast-cdp.js"
   "$TARGET_HOME/.gemini/config/skills/playwright-skill/playbooks/drawio.js"
+  "$TARGET_HOME/.gemini/config/skills/playwright-skill/playbooks/excalidraw.js"
   "$TARGET_HOME/.agents/skills/codebase-memory/SKILL.md"
   "$TARGET_HOME/.gemini/agents/codebase-memory.md"
   "$TARGET_HOME/.gemini/config/plugins/reload-auth/reload_auth.py"
@@ -154,6 +155,12 @@ if [ -f "$TARGET_HOME/.gemini/GEMINI.md" ] && grep -q "HERDR-CASE3-OUTPUT-LAW" "
   pass "~/.gemini/GEMINI.md rules" "Three-Zone Readability Law active"
 else
   fail "~/.gemini/GEMINI.md rules" "Missing HERDR-CASE3-OUTPUT-LAW block (re-run setup.sh)"
+fi
+
+if [ -d "/tmp/pw-skill-deps/node_modules/playwright" ]; then
+  pass "Playwright runtime (/tmp/pw-skill-deps)" "Pre-warmed and ready for zero-delay CDP scripts"
+else
+  warn "Playwright runtime (/tmp/pw-skill-deps)" "Cold after VM reset (re-run setup.sh or first run.js auto-installs)"
 fi
 
 if [ -x "$TARGET_HOME/.local/bin/cs-heavy-guard" ]; then
