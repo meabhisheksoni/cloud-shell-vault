@@ -19,6 +19,11 @@ async function resolveGeminiAppUrl(ctx, explicitUrl) {
 
 async function generateOneInTab(page, cdp, baseUrl, item, { format = 'png', cropWatermark = true, minWidth = 900, portraitOnly = false } = {}) {
   await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
+  if (page.url().includes('accounts.google.com')) {
+    const err = new Error('Gemini login required (redirected to accounts.google.com)');
+    err.code = 'ANTI_BOT_GATE';
+    throw err;
+  }
   const promptBox = page.locator('div[aria-label="Enter a prompt for Gemini"], rich-textarea [contenteditable="true"]').first();
   await promptBox.waitFor({ state: 'visible', timeout: 20000 });
 

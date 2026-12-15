@@ -1,6 +1,6 @@
 # Amazon KDP (`kdp.amazon.com`) Paperback & Hardcover Upload Playbook
 
-Use `$SKILL_DIR/playbooks/amazon-kdp.js` (`fillDetails`, `uploadContent`, `fillPricing`) alongside these verified rules when creating, uploading interior/cover PDFs, pricing, and submitting paperbacks or hardcovers on `https://kdp.amazon.com` via `agent-browser --cdp 9222` + Playwright CDP buffer injection (`127.0.0.1:9222`).
+Use `$SKILL_DIR/playbooks/amazon-kdp.js` (`fillDetails`, `selectCategories`, `uploadContent`, `fillPricing`) alongside these verified rules when creating, uploading interior/cover PDFs, pricing, and submitting paperbacks or hardcovers on `https://kdp.amazon.com` via `agent-browser --cdp 9222` + Playwright CDP buffer injection (`127.0.0.1:9222`). All trim sizes, paper types, finishes, categories, and AI disclosure choices are passed dynamically per book (`zero hardcoded trims`; always query `https://kdp.amazon.com/cover-calculator` first).
 
 ## Hardcover Differences (Case Laminate)
 - **Minimum Page Count:** `75` pages minimum (`75–550`), even count.

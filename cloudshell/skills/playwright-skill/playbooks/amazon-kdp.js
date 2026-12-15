@@ -1,8 +1,60 @@
 /**
- * Reusable Amazon KDP (kdp.amazon.com) Paperback & Hardcover batched form helpers over CDP (:9222).
- * Stops strictly before Assign ISBN or Publish unless explicit user confirmation is supplied.
+ * Reusable Amazon KDP (kdp.amazon.com) dynamic Paperback & Hardcover helpers over CDP (:9222).
+ * All book dimensions, paper, finish, categories, and AI disclosure values are caller-supplied (zero hardcoded trim sizes).
+ * Stops strictly before Assign ISBN or Publish unless explicit user confirmation is given.
  */
 const fs = require('node:fs');
+
+async function selectDropdownOption(page, triggerSel, optionText) {
+  if (!optionText) return false;
+  const trigger = page.locator(triggerSel).first();
+  if (!(await trigger.isVisible().catch(() => false))) return false;
+  const tag = await trigger.evaluate((el) => el.tagName);
+  if (tag === 'SELECT') {
+    await trigger.selectOption({ label: String(optionText) }).catch(async () => {
+      await trigger.selectOption(String(optionText));
+    });
+    return true;
+  }
+  await trigger.click();
+  const re = new RegExp(String(optionText).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+  const opt = page.locator('[role="option"], li[role="menuitem"], .a-dropdown-link').filter({ hasText: re }).first();
+  await opt.waitFor({ state: 'visible', timeout: 8000 });
+  await opt.scrollIntoViewIfNeeded(); // Sticky <h3> header covers scrolled trim/age options on KDP.
+  await opt.click();
+  return true;
+}
+
+async function selectCategories(page, categories) {
+  if (!Array.isArray(categories) || categories.length === 0) return false;
+  const openBtn = page.getByRole('button', { name: /Choose categories/i }).first();
+  await openBtn.waitFor({ state: 'visible', timeout: 10000 });
+  await openBtn.click();
+  for (const step of categories) {
+    const label = typeof step === 'string' ? step : step.label;
+    const re = new RegExp(String(label).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    const cb = page.getByLabel(re).first();
+    if (await cb.isVisible().catch(() => false)) {
+      await cb.scrollIntoViewIfNeeded();
+      await cb.check().catch(() => cb.click());
+      continue;
+    }
+    const sel = page.locator('select:visible').last();
+    if (await sel.isVisible().catch(() => false)) {
+      await sel.selectOption({ label: String(label) }).catch(async () => {
+        const optVal = await sel.evaluate((s, pat) => {
+          const r = new RegExp(pat, 'i');
+          const m = [...s.options].find((o) => r.test(o.textContent || ''));
+          return m ? m.value : null;
+        }, String(label).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+        if (optVal !== null) await sel.selectOption(optVal);
+      });
+    }
+  }
+  const saveBtn = page.getByRole('button', { name: /Save categories/i }).first();
+  if (await saveBtn.isVisible().catch(() => false)) await saveBtn.click();
+  return true;
+}
 
 async function fillDetails(page, cdp, meta) {
   await page.locator('#data-print-book-title').waitFor({ state: 'visible', timeout: 20000 });
@@ -43,9 +95,39 @@ async function fillDetails(page, cdp, meta) {
   if (meta.explicitContent === false) {
     await page.getByRole('radio', { name: /^No$/i }).first().check().catch(() => {});
   }
+  if (meta.readingAgeMin) await selectDropdownOption(page, '#data-print-book-reading-interest-age-start-in', meta.readingAgeMin);
+  if (meta.readingAgeMax) await selectDropdownOption(page, '#data-print-book-reading-interest-age-end-inpu', meta.readingAgeMax);
+  if (meta.categories) await selectCategories(page, meta.categories);
+}
+
+async function clickRadioOrLabel(page, labelText) {
+  if (!labelText) return false;
+  const re = new RegExp(String(labelText).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+  const loc = page.getByLabel(re).first();
+  if (await loc.isVisible().catch(() => false)) {
+    await loc.scrollIntoViewIfNeeded();
+    await loc.check().catch(() => loc.click());
+    return true;
+  }
+  const btn = page.locator('label, [role="radio"], button').filter({ hasText: re }).first();
+  if (await btn.isVisible().catch(() => false)) {
+    await btn.scrollIntoViewIfNeeded();
+    await btn.click();
+    return true;
+  }
+  return false;
 }
 
 async function uploadContent(page, specs) {
+  if (specs.inkPaper) await clickRadioOrLabel(page, specs.inkPaper);
+  if (specs.trimSize) {
+    const trimmed = String(specs.trimSize);
+    const selected = await selectDropdownOption(page, '#data-print-book-trim-size, [aria-label*="Trim"], button:has-text("Select a different size"), #trim-size-btn', trimmed);
+    if (!selected) await clickRadioOrLabel(page, trimmed);
+  }
+  if (specs.bleed) await clickRadioOrLabel(page, specs.bleed);
+  if (specs.coverFinish) await clickRadioOrLabel(page, specs.coverFinish);
+
   if (specs.interiorPdf && fs.existsSync(specs.interiorPdf)) {
     const [fc] = await Promise.all([
       page.waitForEvent('filechooser', { timeout: 15000 }),
@@ -58,16 +140,31 @@ async function uploadContent(page, specs) {
     });
   }
   if (specs.coverPdf && fs.existsSync(specs.coverPdf)) {
-    const uploadCoverRadio = page.getByLabel(/Upload a cover you already have/i);
-    if (await uploadCoverRadio.isVisible().catch(() => false)) await uploadCoverRadio.check();
+    await clickRadioOrLabel(page, 'Upload a cover you already have');
     await page.locator('input[type="file"][accept=".pdf"]').setInputFiles({
       name: specs.coverName || 'cover.pdf',
       mimeType: 'application/pdf',
       buffer: fs.readFileSync(specs.coverPdf),
     });
   }
-  if (specs.aiGenerated === true) {
+  if (specs.aiGenerated === true || specs.aiDisclosure) {
     await page.locator('#data-print-book-is-ai-generated-content-true, input[value="true"]').first().check().catch(() => {});
+    const ai = specs.aiDisclosure || {};
+    const boxes = page.locator('[id^="select--"]');
+    const mapping = [ai.text, ai.images, ai.translations];
+    const count = await boxes.count();
+    for (let i = 0; i < Math.min(3, count); i++) {
+      if (!mapping[i]) continue;
+      const box = boxes.nth(i);
+      await box.scrollIntoViewIfNeeded();
+      await box.click();
+      const opt = page.locator('[role="option"], li').filter({
+        hasText: new RegExp(String(mapping[i]).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'),
+      }).first();
+      await opt.waitFor({ state: 'visible', timeout: 5000 });
+      await opt.scrollIntoViewIfNeeded();
+      await opt.click();
+    }
   }
 }
 
@@ -85,4 +182,4 @@ async function fillPricing(page, cdp, priceUsd) {
   return page.evaluate(() => document.body.innerText.slice(0, 1500));
 }
 
-module.exports = { fillDetails, uploadContent, fillPricing };
+module.exports = { selectDropdownOption, selectCategories, fillDetails, uploadContent, fillPricing };
