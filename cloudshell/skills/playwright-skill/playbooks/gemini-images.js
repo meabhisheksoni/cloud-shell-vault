@@ -74,8 +74,14 @@ async function listSidebarChats(page) {
   });
 }
 
-async function downloadAndSaveImage(ctx, getLocalPage, imgSrc, outPath, { format = 'jpeg', cropWatermark = false } = {}) {
-  const resp = await ctx.request.get(imgSrc);
+async function downloadAndSaveImage(ctx, getLocalPage, imgSrc, outPath, { format = 'jpeg', cropWatermark = false, fullRes = true } = {}) {
+  const hiUrl = (fullRes && /googleusercontent\.com|lh3\.google/.test(imgSrc))
+    ? imgSrc.replace(/=(?:[whs]\d+[^?#]*)$/, '=s0')
+    : imgSrc;
+  let resp = await ctx.request.get(hiUrl);
+  if (!resp.ok() && hiUrl !== imgSrc) {
+    resp = await ctx.request.get(imgSrc);
+  }
   if (!resp.ok()) throw new Error(`HTTP ${resp.status()} downloading generated image`);
   const rawBuf = await resp.body();
   const ct = resp.headers()['content-type'] || 'image/webp';

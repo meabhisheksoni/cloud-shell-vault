@@ -182,4 +182,29 @@ async function fillPricing(page, cdp, priceUsd) {
   return page.evaluate(() => document.body.innerText.slice(0, 1500));
 }
 
-module.exports = { selectDropdownOption, selectCategories, fillDetails, uploadContent, fillPricing };
+async function openLiveBookForContentUpdate(page, titleMatch) {
+  await page.goto('https://kdp.amazon.com/en_US/bookshelf', { waitUntil: 'domcontentloaded', timeout: 25000 });
+  await page.waitForTimeout(2500);
+  const re = new RegExp(String(titleMatch).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+  const row = page.locator('[id^="title-"], .mt-row, div[id]').filter({ hasText: re }).filter({ hasText: /Paperback/i }).last();
+  await row.waitFor({ state: 'visible', timeout: 15000 });
+  const rowTxt = (await row.innerText()).replace(/\s+/g, ' ');
+  if (/Paperback\s+In\s+review/i.test(rowTxt)) {
+    throw new Error('Paperback is currently "In review" on KDP; cannot edit content until review finishes.');
+  }
+  const directHref = await row.locator('a[id^="print_edit_content-"], a:has-text("Edit paperback content")').first().getAttribute('href').catch(() => null);
+  if (directHref) {
+    await page.goto(new URL(directHref, 'https://kdp.amazon.com').href, { waitUntil: 'domcontentloaded', timeout: 25000 });
+  } else {
+    const actionBtn = row.locator('button[aria-label*="more actions" i], button.overflow-action-button, button:has-text("...")').first();
+    await actionBtn.scrollIntoViewIfNeeded();
+    await actionBtn.click();
+    const editContent = page.locator('a, button, [role="menuitem"]').filter({ hasText: /Edit paperback content/i }).first();
+    await editContent.waitFor({ state: 'visible', timeout: 8000 });
+    await editContent.click();
+  }
+  await page.getByRole('button', { name: /Upload manuscript/i }).waitFor({ state: 'visible', timeout: 25000 });
+  return { ok: true, rowText: rowTxt.slice(0, 220), url: page.url() };
+}
+
+module.exports = { selectDropdownOption, selectCategories, fillDetails, uploadContent, fillPricing, openLiveBookForContentUpdate };
