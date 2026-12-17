@@ -5,9 +5,13 @@
 const { performance } = require('node:perf_hooks');
 
 async function connectCdpPage(chromium, urlMatch, fallbackUrl, opts = {}) {
-  const { newTab = false, bringFront = false } = opts;
-  const browser = await chromium.connectOverCDP('http://127.0.0.1:9222');
-  const ctx = browser.contexts()[0];
+  const {
+    newTab = false,
+    bringFront = false,
+    endpoint = process.env.CDP_ENDPOINT || 'http://127.0.0.1:9222',
+  } = opts;
+  const browser = await chromium.connectOverCDP(endpoint);
+  const ctx = browser.contexts()[0] || (await browser.newContext());
   let page = !newTab && urlMatch ? ctx.pages().find((p) => p.url().includes(urlMatch)) : null;
   if (!page) {
     page = await ctx.newPage();
