@@ -855,6 +855,8 @@ function csshphone {
 
         [switch]$NoCdp,
 
+        [switch]$NoCua,
+
         [switch]$ChromeDebug,
 
         [int]$MetroPort = 8081,
@@ -862,6 +864,8 @@ function csshphone {
         [int]$BrowserPort = 9010,
 
         [int]$CdpPort = 9222,
+
+        [int]$CuaPort = 19422,
 
         [switch]$List,
 
@@ -876,7 +880,7 @@ function csshphone {
         cssh -List
         return
     }
-    cssh -Target $Target -ForcePhone -Phone:$Phone -NoMetro:$NoMetro -NoBrowser:$NoBrowser -NoCdp:$NoCdp -ChromeDebug:$ChromeDebug -TunnelOnly:$TunnelOnly -SetupVault:$SetupVault -SyncGitHub:$SyncGitHub -Wake:$Wake -MetroPort $MetroPort -BrowserPort $BrowserPort -CdpPort $CdpPort @ExtraArgs
+    cssh -Target $Target -ForcePhone -Phone:$Phone -NoMetro:$NoMetro -NoBrowser:$NoBrowser -NoCdp:$NoCdp -NoCua:$NoCua -ChromeDebug:$ChromeDebug -TunnelOnly:$TunnelOnly -SetupVault:$SetupVault -SyncGitHub:$SyncGitHub -Wake:$Wake -MetroPort $MetroPort -BrowserPort $BrowserPort -CdpPort $CdpPort -CuaPort $CuaPort @ExtraArgs
 }
 
 function cssh {
@@ -894,6 +898,8 @@ function cssh {
         [switch]$NoBrowser,
 
         [switch]$NoCdp,
+
+        [switch]$NoCua,
 
         [switch]$ChromeDebug,
 
@@ -916,6 +922,8 @@ function cssh {
         [int]$BrowserPort = 9010,
 
         [int]$CdpPort = 9222,
+
+        [int]$CuaPort = 19422,
 
         [Parameter(ValueFromRemainingArguments = $true)]
         [string[]]$ExtraArgs
@@ -1098,6 +1106,13 @@ bash "$VAULT_DIR/setup.sh"
             } else {
                 Write-Host "[Chrome CDP] Reverse bridge :$CdpPort armed (run with -ChromeDebug to launch local Chrome debug profile)." -ForegroundColor Cyan
             }
+        }
+    }
+
+    if (-not $NoCua) {
+        if (Test-LocalTcpPortInUse -Port $CuaPort) {
+            $gcloudArgs += @("--ssh-flag=-R", "--ssh-flag=127.0.0.1:${CuaPort}:127.0.0.1:${CuaPort}")
+            Write-Host "[Cua Windows] Reverse bridge Cloud Shell :$CuaPort -> PC Cua Driver :$CuaPort (live)." -ForegroundColor Green
         }
     }
 
